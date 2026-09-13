@@ -379,4 +379,44 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
   }
 });
 
+// Stream document bytes with permissive CORS for client-side PDF rendering & cover extraction
+router.get("/api/documents/stream", async (req: Request, res: Response) => {
+  try {
+    const rawUrl = String(req.query.url || req.query.path || "");
+    if (!rawUrl) {
+      res.status(400).json({ error: "Missing document URL or path." });
+      return;
+    }
+
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+
+    // Local file path
+    if (rawUrl.startsWith("/uploads/")) {
+      const localDiskPath = path.join(process.cwd(), "public", rawUrl);
+      if (fs.existsSync(localDiskPath)) {
+        fs.createReadStream(localDiskPath).pipe(res);
+        return;
+      }
+    }
+
+    // Remote HTTP / HTTPS URL
+    if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+      const response = await fetch(rawUrl);
+      if (response.ok && response.body) {
+        const arrayBuffer = await response.arrayBuffer();
+        res.send(Buffer.from(arrayBuffer));
+        return;
+      }
+    }
+
+    res.status(404).json({ error: "Document could not be located." });
+  } catch (err) {
+    console.warn("Document stream failed:", err);
+    res.status(500).json({ error: "Failed to stream document." });
+  }
+});
+
 export default router;

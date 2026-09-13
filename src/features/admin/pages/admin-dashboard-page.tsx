@@ -655,7 +655,7 @@ export function AdminDashboardPage() {
           status: 'published',
           uploaded_by: 'Administrator',
         });
-        flashSuccess(`"${effectiveTitle}" published with auto-generated PDF cover.`);
+        flashSuccess(`"${effectiveTitle}" published with PDF cover page.`);
       }
 
       await loadData();
@@ -855,7 +855,7 @@ export function AdminDashboardPage() {
       await loadData();
 
       if (errors.length === 0) {
-        flashSuccess(`Successfully published all ${successfulCount} books with auto-generated cover thumbnails!`);
+        flashSuccess(`Successfully published all ${successfulCount} books with PDF cover pages!`);
         closeBatchBookModal();
       } else if (successfulCount > 0) {
         flashSuccess(`Published ${successfulCount} books. ${errors.length} document(s) failed: ${errors.join("; ")}`);
@@ -1153,7 +1153,7 @@ export function AdminDashboardPage() {
           status: 'published',
           uploaded_by: 'Administrator',
         });
-        flashSuccess(`"${effectiveTitle}" published with auto-generated PDF cover.`);
+        flashSuccess(`"${effectiveTitle}" published with PDF cover page.`);
       }
 
       await loadData();
@@ -1313,15 +1313,15 @@ export function AdminDashboardPage() {
             },
           });
 
-          // 2. Generate cover thumbnail if PDF
-          let batchCoverUrl = 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80';
+          // 2. Extract genuine cover page thumbnail from PDF
+          let batchCoverUrl: string | null = null;
           if (currentItem.file && (currentItem.file.type === "application/pdf" || currentItem.file.name.toLowerCase().endsWith(".pdf"))) {
             try {
               const thumb = await generatePdfThumbnailFromFile(currentItem.file, 600);
               const uploadedCover = await uploadGeneratedPdfThumbnail(thumb.file);
               if (uploadedCover) batchCoverUrl = uploadedCover;
             } catch (err) {
-              console.warn("Could not generate batch journal PDF thumbnail:", err);
+              console.warn("Could not extract batch journal PDF cover page:", err);
             }
           }
 
@@ -1335,7 +1335,7 @@ export function AdminDashboardPage() {
             description: abstract,
             file_path: doc.url,
             file_size: doc.file_size,
-            cover_image: batchCoverUrl,
+            cover_image: batchCoverUrl || null,
             publisher: currentItem.publisher.trim() || doc.suggested_publisher || 'AFIT Research',
             issn: '2800-1111',
             volume: 'Vol. 6',
@@ -2159,7 +2159,7 @@ export function AdminDashboardPage() {
                 {isGeneratingBookThumbnail && (
                   <div className="flex items-center gap-2.5 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-primary font-medium animate-pulse">
                     <Loader2 className="size-4 animate-spin" />
-                    <span>Extracting Page 1 and generating high-resolution cover thumbnail...</span>
+                    <span>Extracting Page 1 cover from PDF...</span>
                   </div>
                 )}
 
@@ -2174,11 +2174,11 @@ export function AdminDashboardPage() {
                     </div>
                     <div className="space-y-1">
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-2xs font-semibold text-emerald-600">
-                        <CheckCircle2 className="size-3" /> PDF Cover Generated
+                        <CheckCircle2 className="size-3" /> PDF Cover Page Extracted
                       </span>
-                      <p className="text-xs font-semibold text-foreground">Auto-Generated Thumbnail Ready</p>
+                      <p className="text-xs font-semibold text-foreground">Document Cover Page Ready</p>
                       <p className="text-2xs text-muted-foreground">
-                        Page 1 of the uploaded document will serve as the cover image for books cataloged across the repository.
+                        Page 1 of the uploaded PDF is used directly as the official cover thumbnail.
                       </p>
                     </div>
                   </div>
@@ -2575,7 +2575,7 @@ export function AdminDashboardPage() {
                 {isGeneratingJournalThumbnail && (
                   <div className="flex items-center gap-2.5 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-primary font-medium animate-pulse">
                     <Loader2 className="size-4 animate-spin" />
-                    <span>Extracting Page 1 and generating cover thumbnail...</span>
+                    <span>Extracting Page 1 cover from PDF...</span>
                   </div>
                 )}
 
@@ -2590,11 +2590,11 @@ export function AdminDashboardPage() {
                     </div>
                     <div className="space-y-1">
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-2xs font-semibold text-emerald-600">
-                        <CheckCircle2 className="size-3" /> PDF Cover Generated
+                        <CheckCircle2 className="size-3" /> PDF Cover Page Extracted
                       </span>
-                      <p className="text-xs font-semibold text-foreground">Auto-Generated Thumbnail Ready</p>
+                      <p className="text-xs font-semibold text-foreground">Document Cover Page Ready</p>
                       <p className="text-2xs text-muted-foreground">
-                        Page 1 of the document will serve as the publication cover image.
+                        Page 1 of the uploaded PDF is used directly as the official publication cover image.
                       </p>
                     </div>
                   </div>

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Download, Trash2, FileText, BookOpen, WifiOff, ExternalLink } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/shared/ui/button";
+import { BookCoverThumbnail } from "@/shared/ui/book-cover-thumbnail";
 
 interface OfflineResource {
   id: string;
@@ -9,6 +10,7 @@ interface OfflineResource {
   author?: string;
   publisher?: string;
   category?: string;
+  cover_image?: string | null;
   description?: string | null;
   file_path: string;
   file_size?: string;
@@ -85,20 +87,34 @@ export function OfflinePage() {
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {offlineResources.map((item) => (
-            <div key={item.id} className="flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-sm hover:shadow-md transition-shadow">
+            <div key={item.id} className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-sm hover:shadow-md transition-shadow">
               <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-primary bg-primary/10 px-2.5 py-1 rounded-md">
+                <div className="w-full h-48 bg-muted/30 rounded-xl mb-4 p-3 flex items-center justify-center border border-border/50 overflow-hidden">
+                  <div className="h-full aspect-3/4 max-h-42 rounded shadow-xs overflow-hidden bg-card">
+                    <BookCoverThumbnail
+                      title={item.title}
+                      author={item.author || item.publisher}
+                      coverImage={item.cover_image}
+                      filePath={item.file_path}
+                      category={item.category}
+                      aspectRatio="none"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-2xs font-bold uppercase tracking-wider text-primary bg-primary/10 px-2.5 py-0.5 rounded-md">
                     {item.category || "Offline Resource"}
                   </span>
-                  <span className="text-xs text-muted-foreground flex items-center gap-1">
-                    <FileText aria-hidden="true" className="size-3.5 text-primary" /> {item.file_size || "PDF"}
+                  <span className="text-2xs text-muted-foreground flex items-center gap-1">
+                    <FileText aria-hidden="true" className="size-3 text-primary" /> {item.file_size || "PDF"}
                   </span>
                 </div>
-                <h3 className="font-serif font-bold text-lg text-foreground line-clamp-2 mb-1">{item.title}</h3>
-                {item.author && <p className="text-xs text-muted-foreground mb-3">By {item.author}</p>}
-                {item.publisher && <p className="text-xs text-muted-foreground mb-3">Published by {item.publisher}</p>}
-                {item.description && <p className="text-sm text-muted-foreground line-clamp-3 mb-4">{item.description}</p>}
+                <h3 className="font-serif font-bold text-base text-foreground line-clamp-2 mb-1">{item.title}</h3>
+                {item.author && <p className="text-xs text-muted-foreground mb-2">By {item.author}</p>}
+                {item.publisher && !item.author && <p className="text-xs text-muted-foreground mb-2">Published by {item.publisher}</p>}
+                {item.description && <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{item.description}</p>}
               </div>
 
               <div className="pt-4 border-t border-border flex items-center justify-between gap-3">

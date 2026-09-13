@@ -38,9 +38,16 @@ export function BookCoverThumbnail({
       return;
     }
 
-    // 2. If no cover image exists, but we have a PDF file, generate the thumbnail from Page 1 of the PDF
+    // 2. If no cover image exists, but we have a PDF file, extract thumbnail from Page 1 of the PDF
     const targetPdfUrl = filePath || null;
-    if (targetPdfUrl && (targetPdfUrl.endsWith(".pdf") || targetPdfUrl.includes("/uploads/documents/"))) {
+    const isPdf = Boolean(
+      targetPdfUrl &&
+        (targetPdfUrl.toLowerCase().includes(".pdf") ||
+          targetPdfUrl.includes("/documents/") ||
+          targetPdfUrl.includes("/uploads/"))
+    );
+
+    if (targetPdfUrl && isPdf) {
       setIsLoadingPdf(true);
       setHasError(false);
 
