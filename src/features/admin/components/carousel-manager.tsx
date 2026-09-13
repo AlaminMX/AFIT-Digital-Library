@@ -11,7 +11,6 @@ import {
   AlertCircle,
   ExternalLink,
   Layers,
-  Sparkles,
   ImageIcon,
   X
 } from "lucide-react";
@@ -24,6 +23,7 @@ import {
   type CarouselSlide
 } from "@/lib/carousel";
 import { Button } from "@/shared/ui/button";
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { cn } from "@/shared/lib/utils";
 
 export function CarouselManager() {
@@ -36,6 +36,8 @@ export function CarouselManager() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSlide, setEditingSlide] = useState<CarouselSlide | null>(null);
   const [previewSlide, setPreviewSlide] = useState<CarouselSlide | null>(null);
+  const [deleteSlideTarget, setDeleteSlideTarget] = useState<CarouselSlide | null>(null);
+  const [isDeletingSlide, setIsDeletingSlide] = useState(false);
 
   // Form states
   const [title, setTitle] = useState("");
@@ -162,16 +164,25 @@ export function CarouselManager() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm("Are you sure you want to delete this carousel slide?")) return;
+  const handleDelete = (slide: CarouselSlide) => {
+    setDeleteSlideTarget(slide);
+  };
+
+  const handleConfirmDeleteSlide = async () => {
+    if (!deleteSlideTarget) return;
+    setIsDeletingSlide(true);
+    setErrorMessage(null);
 
     try {
-      await deleteCarouselSlideAdmin(id);
-      setSlides((prev) => prev.filter((s) => s.id !== id));
+      await deleteCarouselSlideAdmin(deleteSlideTarget.id);
+      setSlides((prev) => prev.filter((s) => s.id !== deleteSlideTarget.id));
       setSuccessMessage("Slide deleted successfully.");
       setTimeout(() => setSuccessMessage(null), 3000);
+      setDeleteSlideTarget(null);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to delete slide.");
+    } finally {
+      setIsDeletingSlide(false);
     }
   };
 
@@ -339,7 +350,7 @@ export function CarouselManager() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDelete(slide.id)}
+                    onClick={() => handleDelete(slide)}
                     className="p-1.5 rounded-lg border border-border bg-card text-destructive hover:bg-destructive/10"
                     title="Delete slide"
                   >
@@ -558,7 +569,7 @@ export function CarouselManager() {
           <div className="relative w-full max-w-3xl rounded-3xl bg-card border border-border shadow-2xl overflow-hidden p-6 sm:p-8">
             <div className="flex items-center justify-between mb-4">
               <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
-                <Sparkles className="size-3.5" /> Slide Preview
+                <ImageIcon className="size-3.5" /> Slide Preview
               </span>
               <Button variant="ghost" size="sm" onClick={() => setPreviewSlide(null)}>
                 Close Preview
@@ -593,6 +604,17 @@ export function CarouselManager() {
           </div>
         </div>
       )}
+      {/* Confirm Slide Deletion Modal */}
+      <ConfirmDialog
+        isOpen={Boolean(deleteSlideTarget)}
+        title={`Delete Slide "${deleteSlideTarget?.title}"`}
+        description="Are you sure you want to delete this spotlight slide from the homepage carousel?"
+        confirmLabel="Delete Slide"
+        cancelLabel="Cancel"
+        isLoading={isDeletingSlide}
+        onConfirm={handleConfirmDeleteSlide}
+        onCancel={() => setDeleteSlideTarget(null)}
+      />
     </div>
   );
 }

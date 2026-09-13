@@ -6,7 +6,7 @@ import crypto from "crypto";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { requireAdminAuth } from "../lib/auth.js";
 import { DATA_DIR, DOCS_UPLOADS_DIR } from "../lib/storage.js";
-import { convertFileToPdf, generateDocxDocument, generateAcademicAbstract } from "../document-service.js";
+import { convertFileToPdf, generateDocxDocument, generateAcademicAbstract, extractDocumentMetadata } from "../document-service.js";
 
 const router = express.Router();
 
@@ -15,13 +15,49 @@ const LIBRARY_BUCKET = "library-documents";
 
 const uploadAnyDocument = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB max
+  limits: {
+    fileSize: 100 * 1024 * 1024, // 100 MB max per file
+    fieldSize: 100 * 1024 * 1024,
+  },
 });
+
+const handleSingleDocumentUpload = (req: Request, res: Response, next: express.NextFunction) => {
+  uploadAnyDocument.single("document")(req, res, (err) => {
+    if (err) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(413).json({
+          error: "Document file exceeds the maximum allowed upload size (100 MB).",
+        });
+      }
+      return res.status(400).json({ error: err.message || "Failed to process uploaded document." });
+    }
+    next();
+  });
+};
+
+const handleBatchDocumentsUpload = (req: Request, res: Response, next: express.NextFunction) => {
+  uploadAnyDocument.array("documents", 50)(req, res, (err) => {
+    if (err) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(413).json({
+          error: "One or more uploaded documents exceed the maximum allowed size (100 MB).",
+        });
+      }
+      if (err.code === "LIMIT_FILE_COUNT") {
+        return res.status(413).json({
+          error: "Too many files in batch. Maximum allowed is 50 files per batch.",
+        });
+      }
+      return res.status(400).json({ error: err.message || "Failed to process batch documents." });
+    }
+    next();
+  });
+};
 
 router.post(
   "/api/admin/upload-document",
   requireAdminAuth,
-  uploadAnyDocument.single("document"),
+  handleSingleDocumentUpload,
   async (req: Request, res: Response) => {
     if (!req.file) {
       res.status(400).json({ error: "No document file provided." });
@@ -38,7 +74,14 @@ router.post(
 
       const safeName = `doc-${Date.now()}-${crypto.randomBytes(6).toString("hex")}.pdf`;
       const sizeInMb = (pdfBuffer.length / (1024 * 1024)).toFixed(1);
-      const cleanTitle = req.file.originalname.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ").trim();
+
+      // Accurately extract metadata (author, title, year, abstract) from document content
+      const docMeta = await extractDocumentMetadata(
+        req.file.buffer,
+        req.file.originalname,
+        req.file.mimetype,
+        extractedText
+      );
 
       if (supabaseAdmin) {
         try {
@@ -59,7 +102,11 @@ router.post(
               url: publicUrlData.publicUrl,
               file_size: `${sizeInMb} MB`,
               original_name: req.file.originalname,
-              suggested_title: cleanTitle,
+              suggested_title: docMeta.title,
+              suggested_author: docMeta.author,
+              suggested_publisher: docMeta.publisher,
+              suggested_year: docMeta.publicationYear,
+              abstract: docMeta.abstract,
               extracted_text: extractedText.slice(0, 2500),
             });
             return;
@@ -71,13 +118,20 @@ router.post(
       }
 
       const filePath = path.join(DOCS_UPLOADS_DIR, safeName);
+      if (!fs.existsSync(DOCS_UPLOADS_DIR)) {
+        fs.mkdirSync(DOCS_UPLOADS_DIR, { recursive: true });
+      }
       fs.writeFileSync(filePath, pdfBuffer);
       res.json({
         success: true,
         url: `/uploads/documents/${safeName}`,
         file_size: `${sizeInMb} MB`,
         original_name: req.file.originalname,
-        suggested_title: cleanTitle,
+        suggested_title: docMeta.title,
+        suggested_author: docMeta.author,
+        suggested_publisher: docMeta.publisher,
+        suggested_year: docMeta.publicationYear,
+        abstract: docMeta.abstract,
         extracted_text: extractedText.slice(0, 2500),
       });
     } catch (err) {
@@ -91,7 +145,7 @@ router.post(
 router.post(
   "/api/admin/upload-documents",
   requireAdminAuth,
-  uploadAnyDocument.array("documents", 25),
+  handleBatchDocumentsUpload,
   async (req: Request, res: Response) => {
     const files = req.files as Express.Multer.File[];
     if (!files || files.length === 0) {
@@ -100,58 +154,76 @@ router.post(
     }
 
     try {
-      const results = [];
-      for (const file of files) {
-        const { pdfBuffer, extractedText } = await convertFileToPdf(
-          file.buffer,
-          file.originalname,
-          file.mimetype
-        );
+      const processSingleBatchFile = async (file: Express.Multer.File) => {
+        try {
+          const { pdfBuffer, extractedText } = await convertFileToPdf(
+            file.buffer,
+            file.originalname,
+            file.mimetype
+          );
 
-        const safeName = `doc-${Date.now()}-${crypto.randomBytes(6).toString("hex")}.pdf`;
-        const sizeInMb = (pdfBuffer.length / (1024 * 1024)).toFixed(1);
-        const cleanTitle = file.originalname.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ").trim();
+          const safeName = `doc-${Date.now()}-${crypto.randomBytes(6).toString("hex")}.pdf`;
+          const sizeInMb = (pdfBuffer.length / (1024 * 1024)).toFixed(1);
 
-        let fileUrl = `/uploads/documents/${safeName}`;
+          const docMeta = await extractDocumentMetadata(
+            file.buffer,
+            file.originalname,
+            file.mimetype,
+            extractedText
+          );
 
-        if (supabaseAdmin) {
-          try {
-            const { error: uploadError } = await supabaseAdmin.storage
-              .from(LIBRARY_BUCKET)
-              .upload(safeName, pdfBuffer, {
-                contentType: "application/pdf",
-                upsert: false,
-              });
+          let fileUrl = `/uploads/documents/${safeName}`;
 
-            if (!uploadError) {
-              const { data: publicUrlData } = supabaseAdmin.storage
+          if (supabaseAdmin) {
+            try {
+              const { error: uploadError } = await supabaseAdmin.storage
                 .from(LIBRARY_BUCKET)
-                .getPublicUrl(safeName);
-              fileUrl = publicUrlData.publicUrl;
+                .upload(safeName, pdfBuffer, {
+                  contentType: "application/pdf",
+                  upsert: false,
+                });
+
+              if (!uploadError) {
+                const { data: publicUrlData } = supabaseAdmin.storage
+                  .from(LIBRARY_BUCKET)
+                  .getPublicUrl(safeName);
+                fileUrl = publicUrlData.publicUrl;
+              }
+            } catch (err) {
+              console.warn("Supabase batch upload item warning:", err);
             }
-          } catch (err) {
-            console.warn("Supabase batch upload item warning:", err);
           }
+
+          if (!fileUrl.startsWith("http")) {
+            const filePath = path.join(DOCS_UPLOADS_DIR, safeName);
+            fs.writeFileSync(filePath, pdfBuffer);
+          }
+
+          return {
+            url: fileUrl,
+            file_size: `${sizeInMb} MB`,
+            original_name: file.originalname,
+            suggested_title: docMeta.title,
+            suggested_author: docMeta.author,
+            suggested_publisher: docMeta.publisher,
+            suggested_year: docMeta.publicationYear,
+            abstract: docMeta.abstract,
+          };
+        } catch (itemError) {
+          console.error(`Batch processing failed for file ${file.originalname}:`, itemError);
+          return null;
         }
+      };
 
-        if (!fileUrl.startsWith("http")) {
-          const filePath = path.join(DOCS_UPLOADS_DIR, safeName);
-          fs.writeFileSync(filePath, pdfBuffer);
+      // Process batch items in concurrent chunks of 4 for maximum speed
+      const results = [];
+      const CHUNK_SIZE = 4;
+      for (let i = 0; i < files.length; i += CHUNK_SIZE) {
+        const chunk = files.slice(i, i + CHUNK_SIZE);
+        const chunkResults = await Promise.all(chunk.map(processSingleBatchFile));
+        for (const item of chunkResults) {
+          if (item) results.push(item);
         }
-
-        // Generate preliminary auto-abstract
-        const abstract = await generateAcademicAbstract({
-          title: cleanTitle,
-          excerpt: extractedText.slice(0, 1000),
-        });
-
-        results.push({
-          url: fileUrl,
-          file_size: `${sizeInMb} MB`,
-          original_name: file.originalname,
-          suggested_title: cleanTitle,
-          abstract,
-        });
       }
 
       res.json({ success: true, documents: results });
@@ -294,7 +366,8 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
     }
 
     // Fallback: generate a PDF using convertFileToPdf
-    const fallbackText = `${item.title}\n\nAuthor: ${item.author || item.publisher || "AFIT Faculty"}\nDepartment: ${deptName}\n\nAbstract:\n${item.description || "Institutional research paper archived at the Air Force Institute of Technology."}`;
+    const authorLine = item.author ? `Author: ${item.author}\n` : (item.publisher ? `Publisher: ${item.publisher}\n` : "");
+    const fallbackText = `${item.title}\n\n${authorLine}Department: ${deptName}\n\nAbstract:\n${item.description || "Institutional research paper archived at the Air Force Institute of Technology."}`;
     const { pdfBuffer } = await convertFileToPdf(Buffer.from(fallbackText), `${safeTitle}.txt`, "text/plain");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", pdfDisposition);

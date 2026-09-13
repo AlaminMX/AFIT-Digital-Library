@@ -5,7 +5,7 @@
 
 export const DEFAULT_DEPARTMENTS = [
   {
-    id: "d1000000-0000-4000-8000-000000000001",
+    id: "a7277b01-f5ea-4518-b88e-7bca3d187d47",
     name: "Artificial Intelligence",
     slug: "artificial-intelligence",
     description: "Advanced machine learning, neural architectures, cognitive systems, and autonomous robotics research collections.",
@@ -16,7 +16,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000002",
+    id: "d935b748-d3f5-407d-8084-941986b7eac0",
     name: "Biotechnology",
     slug: "biotechnology",
     description: "Genetic engineering, molecular biology, bio-informatics, and biomedical laboratory literature.",
@@ -27,7 +27,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000003",
+    id: "07473254-4171-4ec2-92d1-2622905ce1b4",
     name: "Business Administration",
     slug: "business-administration",
     description: "Strategic management, entrepreneurship, organizational behavior, and military logistics administration.",
@@ -38,7 +38,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000004",
+    id: "e34bae0c-b535-4377-9a7c-24d5725a2c47",
     name: "Economics",
     slug: "economics",
     description: "Macroeconomic policy, defense economics, econometric modeling, and resource allocation studies.",
@@ -49,7 +49,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000005",
+    id: "78aef0da-d11b-4e5d-9e96-60bf4e17fe45",
     name: "Accounting",
     slug: "accounting",
     description: "Financial reporting, auditing, public sector finance, and fiscal compliance journals.",
@@ -60,7 +60,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000006",
+    id: "62fd95b9-9390-4613-ab9c-4a0a8a94be7f",
     name: "Civil Engineering",
     slug: "civil-engineering",
     description: "Structural engineering, geotechnics, airfield pavements, and heavy infrastructure research.",
@@ -71,7 +71,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000007",
+    id: "c4f2151d-8efd-4cac-80e9-585f51b29878",
     name: "Mechanical Engineering",
     slug: "mechanical-engineering",
     description: "Thermodynamics, fluid mechanics, machine design, and automotive propulsion systems.",
@@ -82,7 +82,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000008",
+    id: "15a52a64-aab7-49a7-b504-5ca0b38a709e",
     name: "Aerospace Engineering",
     slug: "aerospace-engineering",
     description: "Aircraft design, aerodynamics, propulsion, avionics, and space flight dynamics monographs.",
@@ -93,7 +93,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000009",
+    id: "6e0a1d1b-660f-402c-8bb3-cc54230ccb21",
     name: "Electrical and Electronics Engineering",
     slug: "electrical-and-electronics-engineering",
     description: "Power systems, microelectronics, control engineering, and electrical machinery publications.",
@@ -104,7 +104,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000010",
+    id: "624da0ad-5f81-4269-85ec-4005eb32fc67",
     name: "Information Communication Engineering",
     slug: "information-communication-engineering",
     description: "Telecommunication networks, optical communications, radar signal processing, and wireless systems.",
@@ -115,7 +115,7 @@ export const DEFAULT_DEPARTMENTS = [
     is_visible: true,
   },
   {
-    id: "d1000000-0000-4000-8000-000000000011",
+    id: "a8efd28c-7a65-4780-8788-b5bb0536b8de",
     name: "Cybersecurity",
     slug: "cybersecurity",
     description: "Information assurance, cryptographic protocols, ethical hacking, and tactical network defense.",
@@ -134,7 +134,7 @@ export const DEFAULT_BOOKS = [
     title: "Foundations of Artificial Intelligence & Neural Systems",
     author: "Dr. A. K. Bello, Prof. E. N. Okafor",
     description: "Comprehensive textbook covering foundational machine learning algorithms, expert systems, and neural network architectures for defense and aerospace applications.",
-    cover_image: "https://images.unsplash.com/photo-1555949963-ff9fe0c870eb?auto=format&fit=crop&w=800&q=80",
+    cover_image: "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?auto=format&fit=crop&w=800&q=80",
     isbn: "978-978-362-101-2",
     publisher: "AFIT Academic Press",
     publication_year: 2024,
@@ -153,7 +153,7 @@ export const DEFAULT_BOOKS = [
     title: "Principles of Business Administration & Strategic Management",
     author: "Col. M. S. Ibrahim (Retd.), Dr. Chinyere Uzor",
     description: "An authoritative guide to organizational leadership, military logistics management, and corporate strategy in modern institutions.",
-    cover_image: "https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=800&q=80",
+    cover_image: "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80",
     isbn: "978-978-411-890-5",
     publisher: "Kaduna University Press",
     publication_year: 2023,
@@ -172,7 +172,7 @@ export const DEFAULT_BOOKS = [
     title: "Advanced Structural Engineering and Reinforced Concrete Design",
     author: "Engr. Prof. T. D. Aliyu",
     description: "Detailed analysis of load-bearing structures, earthquake-resistant design, and heavy infrastructural materials testing.",
-    cover_image: "https://images.unsplash.com/photo-1541888946425-d0fbb18f192b?auto=format&fit=crop&w=800&q=80",
+    cover_image: "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=800&q=80",
     isbn: "978-978-882-334-1",
     publisher: "Nigerian Society of Engineers Press",
     publication_year: 2024,
@@ -193,7 +193,7 @@ export const DEFAULT_JOURNALS = [
     department_id: "d1000000-0000-4000-8000-000000000001",
     title: "AFIT Journal of Artificial Intelligence & Autonomous Systems",
     description: "Peer-reviewed biannual journal featuring cutting-edge research in UAV autonomy, neural controllers, and cognitive decision support.",
-    cover_image: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80",
+    cover_image: "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=80",
     publisher: "AFIT Research Directorate",
     issn: "2756-9901",
     volume: "Vol. 5",
@@ -212,7 +212,7 @@ export const DEFAULT_JOURNALS = [
     department_id: "d1000000-0000-4000-8000-000000000011",
     title: "Nigerian Journal of Cybersecurity & National Security Informatics",
     description: "Scholarly articles on cryptographic protocols, tactical communications encryption, and critical national infrastructure protection.",
-    cover_image: "https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&w=800&q=80",
+    cover_image: "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=800&q=80",
     publisher: "AFIT Cybersecurity Center",
     issn: "2811-0423",
     volume: "Vol. 3",

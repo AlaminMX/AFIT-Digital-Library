@@ -6,6 +6,13 @@ import { DEFAULT_DEPARTMENTS, DEFAULT_BOOKS, DEFAULT_JOURNALS } from "../lib/see
 const router = express.Router();
 
 // --- PUBLIC ACCELERATED ENDPOINTS: DEPARTMENTS, BOOKS, JOURNALS ---
+
+// Helper to map legacy mock IDs to department slugs
+function getSlugFromLegacyId(legacyId: string): string | null {
+  const match = DEFAULT_DEPARTMENTS.find((d) => d.id === legacyId);
+  return match?.slug || null;
+}
+
 router.get("/api/departments", async (_req: Request, res: Response) => {
   if (supabaseAdmin) {
     try {
@@ -31,6 +38,7 @@ router.get("/api/departments", async (_req: Request, res: Response) => {
 
 router.get("/api/departments/:slug", async (req: Request, res: Response) => {
   const { slug } = req.params;
+
   if (supabaseAdmin) {
     try {
       const { data, error } = await supabaseAdmin
@@ -49,19 +57,37 @@ router.get("/api/departments/:slug", async (req: Request, res: Response) => {
   }
 
   const localDepts = readJsonFile<Record<string, unknown>[]>("departments.json", DEFAULT_DEPARTMENTS);
-  const found = localDepts.find((d) => d.slug === slug);
-  if (found) {
-    res.json({ department: found });
+  const foundLocal = localDepts.find((d) => d.slug === slug);
+  if (foundLocal) {
+    res.json({ department: foundLocal });
   } else {
     res.status(404).json({ error: "Department not found" });
   }
 });
 
 router.get("/api/books", async (req: Request, res: Response) => {
-  const departmentId = typeof req.query.department_id === "string" ? req.query.department_id : null;
+  let departmentId = typeof req.query.department_id === "string" ? req.query.department_id : null;
+  const slug = typeof req.query.slug === "string" ? req.query.slug : null;
 
   if (supabaseAdmin) {
     try {
+      // Resolve slug to real department ID if provided
+      if (slug && !departmentId) {
+        const { data: dept } = await supabaseAdmin.from("departments").select("id").eq("slug", slug).maybeSingle();
+        if (dept?.id) {
+          departmentId = dept.id;
+        }
+      } else if (departmentId && departmentId.startsWith("d1000000")) {
+        // Map legacy mock ID to real Supabase department UUID
+        const legacySlug = getSlugFromLegacyId(departmentId);
+        if (legacySlug) {
+          const { data: dept } = await supabaseAdmin.from("departments").select("id").eq("slug", legacySlug).maybeSingle();
+          if (dept?.id) {
+            departmentId = dept.id;
+          }
+        }
+      }
+
       let query = supabaseAdmin
         .from("books")
         .select("*")
@@ -91,10 +117,26 @@ router.get("/api/books", async (req: Request, res: Response) => {
 });
 
 router.get("/api/journals", async (req: Request, res: Response) => {
-  const departmentId = typeof req.query.department_id === "string" ? req.query.department_id : null;
+  let departmentId = typeof req.query.department_id === "string" ? req.query.department_id : null;
+  const slug = typeof req.query.slug === "string" ? req.query.slug : null;
 
   if (supabaseAdmin) {
     try {
+      if (slug && !departmentId) {
+        const { data: dept } = await supabaseAdmin.from("departments").select("id").eq("slug", slug).maybeSingle();
+        if (dept?.id) {
+          departmentId = dept.id;
+        }
+      } else if (departmentId && departmentId.startsWith("d1000000")) {
+        const legacySlug = getSlugFromLegacyId(departmentId);
+        if (legacySlug) {
+          const { data: dept } = await supabaseAdmin.from("departments").select("id").eq("slug", legacySlug).maybeSingle();
+          if (dept?.id) {
+            departmentId = dept.id;
+          }
+        }
+      }
+
       let query = supabaseAdmin
         .from("journals")
         .select("*")

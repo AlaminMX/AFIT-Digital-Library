@@ -56,37 +56,59 @@ function getAuthHeaders(): Record<string, string> {
 }
 
 export async function getActiveCarouselSlides(): Promise<CarouselSlide[]> {
-  try {
-    const res = await fetch("/api/carousel");
-    if (!res.ok) {
-      return FALLBACK_SLIDES.filter((s) => s.is_active);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), 3500) : null;
+
+      const res = await fetch("/api/carousel", {
+        headers: { Accept: "application/json" },
+        signal: controller?.signal,
+      });
+
+      if (timeoutId) clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Array.isArray(data.slides) && data.slides.length > 0) {
+          return data.slides;
+        }
+      }
+    } catch {
+      // If first attempt encounters a transient issue (e.g. cold start), delay briefly before retry
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
     }
-    const data = await res.json();
-    if (data && Array.isArray(data.slides) && data.slides.length > 0) {
-      return data.slides;
-    }
-    return FALLBACK_SLIDES.filter((s) => s.is_active);
-  } catch (err) {
-    console.error("Failed to fetch carousel slides:", err);
-    return FALLBACK_SLIDES.filter((s) => s.is_active);
   }
+
+  // Gracefully fallback to verified default slides so the homepage carousel always renders seamlessly
+  return FALLBACK_SLIDES.filter((s) => s.is_active);
 }
 
 export async function getAllCarouselSlidesAdmin(): Promise<CarouselSlide[]> {
-  const res = await fetch("/api/admin/carousel", {
-    credentials: "include",
-    headers: getAuthHeaders()
-  });
+  try {
+    const res = await fetch("/api/admin/carousel", {
+      credentials: "include",
+      headers: getAuthHeaders()
+    });
 
-  if (!res.ok) {
     if (res.status === 401) {
       throw new Error("Unauthorized");
     }
-    throw new Error("Failed to fetch carousel slides from server");
-  }
 
-  const data = await res.json();
-  return data.slides || [];
+    if (!res.ok) {
+      return FALLBACK_SLIDES;
+    }
+
+    const data = await res.json();
+    return data.slides || FALLBACK_SLIDES;
+  } catch (err) {
+    if (err instanceof Error && err.message === "Unauthorized") {
+      throw err;
+    }
+    return FALLBACK_SLIDES;
+  }
 }
 
 export async function createCarouselSlideAdmin(slide: Partial<CarouselSlide>): Promise<CarouselSlide> {

@@ -20,7 +20,7 @@ registerAdminCrudRoutes(router, {
   singular: "book",
   orderColumn: "created_at",
   ascending: false,
-  requiredFields: ["title", "author"],
+  requiredFields: ["title"],
   defaultData: DEFAULT_BOOKS,
 });
 

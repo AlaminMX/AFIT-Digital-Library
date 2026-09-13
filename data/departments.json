@@ -1,6 +1,6 @@
 [
   {
-    "id": "d1000000-0000-4000-8000-000000000001",
+    "id": "a7277b01-f5ea-4518-b88e-7bca3d187d47",
     "name": "Artificial Intelligence",
     "slug": "artificial-intelligence",
     "description": "Advanced machine learning, neural architectures, cognitive systems, and autonomous robotics research collections.",
@@ -11,7 +11,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000002",
+    "id": "d935b748-d3f5-407d-8084-941986b7eac0",
     "name": "Biotechnology",
     "slug": "biotechnology",
     "description": "Genetic engineering, molecular biology, bio-informatics, and biomedical laboratory literature.",
@@ -22,7 +22,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000003",
+    "id": "07473254-4171-4ec2-92d1-2622905ce1b4",
     "name": "Business Administration",
     "slug": "business-administration",
     "description": "Strategic management, entrepreneurship, organizational behavior, and military logistics administration.",
@@ -33,7 +33,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000004",
+    "id": "e34bae0c-b535-4377-9a7c-24d5725a2c47",
     "name": "Economics",
     "slug": "economics",
     "description": "Macroeconomic policy, defense economics, econometric modeling, and resource allocation studies.",
@@ -44,7 +44,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000005",
+    "id": "78aef0da-d11b-4e5d-9e96-60bf4e17fe45",
     "name": "Accounting",
     "slug": "accounting",
     "description": "Financial reporting, auditing, public sector finance, and fiscal compliance journals.",
@@ -55,7 +55,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000006",
+    "id": "62fd95b9-9390-4613-ab9c-4a0a8a94be7f",
     "name": "Civil Engineering",
     "slug": "civil-engineering",
     "description": "Structural engineering, geotechnics, airfield pavements, and heavy infrastructure research.",
@@ -66,7 +66,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000007",
+    "id": "c4f2151d-8efd-4cac-80e9-585f51b29878",
     "name": "Mechanical Engineering",
     "slug": "mechanical-engineering",
     "description": "Thermodynamics, fluid mechanics, machine design, and automotive propulsion systems.",
@@ -77,7 +77,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000008",
+    "id": "15a52a64-aab7-49a7-b504-5ca0b38a709e",
     "name": "Aerospace Engineering",
     "slug": "aerospace-engineering",
     "description": "Aircraft design, aerodynamics, propulsion, avionics, and space flight dynamics monographs.",
@@ -88,7 +88,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000009",
+    "id": "6e0a1d1b-660f-402c-8bb3-cc54230ccb21",
     "name": "Electrical and Electronics Engineering",
     "slug": "electrical-and-electronics-engineering",
     "description": "Power systems, microelectronics, control engineering, and electrical machinery publications.",
@@ -99,7 +99,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000010",
+    "id": "624da0ad-5f81-4269-85ec-4005eb32fc67",
     "name": "Information Communication Engineering",
     "slug": "information-communication-engineering",
     "description": "Telecommunication networks, optical communications, radar signal processing, and wireless systems.",
@@ -110,7 +110,7 @@
     "is_visible": true
   },
   {
-    "id": "d1000000-0000-4000-8000-000000000011",
+    "id": "a8efd28c-7a65-4780-8788-b5bb0536b8de",
     "name": "Cybersecurity",
     "slug": "cybersecurity",
     "description": "Information assurance, cryptographic protocols, ethical hacking, and tactical network defense.",

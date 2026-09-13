@@ -7,7 +7,6 @@ import {
   Trash2,
   Edit,
   CheckCircle2,
-  Sparkles,
   Loader2,
   AlertCircle,
   LogOut,
@@ -17,8 +16,9 @@ import {
   Files,
   X,
   Upload,
+  FileText,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 
 import { type Department } from "@/lib/supabase/queries/departments";
 import { type Book, type Journal } from "@/lib/supabase/queries/library";
@@ -37,13 +37,15 @@ import {
   updateAdminJournal,
   deleteAdminJournal,
   uploadLibraryDocument,
-  uploadLibraryDocuments,
   generateAdminAbstract,
   uploadAdminImage,
   fetchAdminStats,
   updateAdminStats,
   type InstitutionalStats,
 } from "@/lib/admin-library";
+import { generatePdfThumbnailFromFile, uploadGeneratedPdfThumbnail } from "@/lib/pdf-thumbnail";
+import { BookCoverThumbnail } from "@/shared/ui/book-cover-thumbnail";
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { CarouselManager } from "../components/carousel-manager";
 import { Button } from "@/shared/ui/button";
 
@@ -70,6 +72,15 @@ export function AdminDashboardPage() {
   // Shared action feedback banner (create/edit/delete/upload across all tabs)
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  // In-app Delete Confirmation Dialog state
+  const [deleteTarget, setDeleteTarget] = useState<{
+    type: 'department' | 'book' | 'journal';
+    id: string;
+    title: string;
+    description: string;
+  } | null>(null);
+  const [isDeletingTarget, setIsDeletingTarget] = useState(false);
 
   const flashSuccess = (message: string) => {
     setActionSuccess(message);
@@ -121,8 +132,21 @@ export function AdminDashboardPage() {
   const [newBookDeptId, setNewBookDeptId] = useState("");
   const [newBookDesc, setNewBookDesc] = useState("");
   const [newBookFile, setNewBookFile] = useState<File | null>(null);
+  const [newBookThumbnailPreview, setNewBookThumbnailPreview] = useState<string | null>(null);
+  const [newBookThumbnailFile, setNewBookThumbnailFile] = useState<File | null>(null);
+  const [isGeneratingBookThumbnail, setIsGeneratingBookThumbnail] = useState(false);
   const [bookFileInputKey, setBookFileInputKey] = useState(0);
   const [isGeneratingBookAbstract, setIsGeneratingBookAbstract] = useState(false);
+
+  // Single Book Upload Progress & Cancellation
+  const [singleBookProgress, setSingleBookProgress] = useState<{
+    percent: number;
+    loadedBytes: number;
+    totalBytes: number;
+    stage: string;
+  } | null>(null);
+  const singleBookAbortRef = useRef<AbortController | null>(null);
+  const singleBookUploadedDocRef = useRef<{ url: string; file_size: string; suggested_title?: string } | null>(null);
 
   // Batch books state
   const [isBatchAddingBooks, setIsBatchAddingBooks] = useState(false);
@@ -133,16 +157,39 @@ export function AdminDashboardPage() {
     author: string;
     abstract: string;
     status: 'pending' | 'uploading' | 'done' | 'error';
+    errorMessage?: string;
   }>>([]);
   const [isProcessingBatchBooks, setIsProcessingBatchBooks] = useState(false);
   const [batchBookInputKey, setBatchBookInputKey] = useState(0);
+  const [batchBookProgress, setBatchBookProgress] = useState<{
+    percent: number;
+    loadedBytes: number;
+    totalBytes: number;
+    phase: string;
+    completedCount: number;
+    totalCount: number;
+  } | null>(null);
+  const batchBookAbortRef = useRef<AbortController | null>(null);
 
   const [newJournalTitle, setNewJournalTitle] = useState("");
   const [newJournalDeptId, setNewJournalDeptId] = useState("");
   const [newJournalDesc, setNewJournalDesc] = useState("");
   const [newJournalFile, setNewJournalFile] = useState<File | null>(null);
+  const [newJournalThumbnailPreview, setNewJournalThumbnailPreview] = useState<string | null>(null);
+  const [newJournalThumbnailFile, setNewJournalThumbnailFile] = useState<File | null>(null);
+  const [isGeneratingJournalThumbnail, setIsGeneratingJournalThumbnail] = useState(false);
   const [journalFileInputKey, setJournalFileInputKey] = useState(0);
   const [isGeneratingJournalAbstract, setIsGeneratingJournalAbstract] = useState(false);
+
+  // Single Journal Upload Progress & Cancellation
+  const [singleJournalProgress, setSingleJournalProgress] = useState<{
+    percent: number;
+    loadedBytes: number;
+    totalBytes: number;
+    stage: string;
+  } | null>(null);
+  const singleJournalAbortRef = useRef<AbortController | null>(null);
+  const singleJournalUploadedDocRef = useRef<{ url: string; file_size: string; suggested_title?: string } | null>(null);
 
   // Batch journals state
   const [isBatchAddingJournals, setIsBatchAddingJournals] = useState(false);
@@ -153,9 +200,19 @@ export function AdminDashboardPage() {
     publisher: string;
     abstract: string;
     status: 'pending' | 'uploading' | 'done' | 'error';
+    errorMessage?: string;
   }>>([]);
   const [isProcessingBatchJournals, setIsProcessingBatchJournals] = useState(false);
   const [batchJournalInputKey, setBatchJournalInputKey] = useState(0);
+  const [batchJournalProgress, setBatchJournalProgress] = useState<{
+    percent: number;
+    loadedBytes: number;
+    totalBytes: number;
+    phase: string;
+    completedCount: number;
+    totalCount: number;
+  } | null>(null);
+  const batchJournalAbortRef = useRef<AbortController | null>(null);
 
   const loadData = async () => {
     try {
@@ -300,16 +357,13 @@ export function AdminDashboardPage() {
     }
   };
 
-  const handleDeleteDepartment = async (dept: Department) => {
-    if (!confirm(`Are you sure you want to delete "${dept.name}"? Books and journals assigned to it will become unassigned.`)) return;
-    setActionError(null);
-    try {
-      await deleteAdminDepartment(dept.id);
-      setDepartments((prev) => prev.filter((d) => d.id !== dept.id));
-      flashSuccess(`"${dept.name}" deleted.`);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to delete department.");
-    }
+  const handleDeleteDepartment = (dept: Department) => {
+    setDeleteTarget({
+      type: 'department',
+      id: dept.id,
+      title: `Delete Department "${dept.name}"`,
+      description: `Are you sure you want to delete "${dept.name}"? Books and journals assigned to it will remain cataloged.`,
+    });
   };
 
   // --- BOOKS: create + edit share one form/modal ---
@@ -321,6 +375,9 @@ export function AdminDashboardPage() {
     setNewBookDeptId(departments[0]?.id || "");
     setNewBookDesc("");
     setNewBookFile(null);
+    setNewBookThumbnailPreview(null);
+    setNewBookThumbnailFile(null);
+    setIsGeneratingBookThumbnail(false);
     setBookFileInputKey((k) => k + 1);
     setIsAddingBook(true);
   };
@@ -332,6 +389,9 @@ export function AdminDashboardPage() {
     setNewBookDeptId(bk.department_id || departments[0]?.id || "");
     setNewBookDesc(bk.description || "");
     setNewBookFile(null);
+    setNewBookThumbnailPreview(bk.cover_image || null);
+    setNewBookThumbnailFile(null);
+    setIsGeneratingBookThumbnail(false);
     setBookFileInputKey((k) => k + 1);
     setIsAddingBook(true);
   };
@@ -343,14 +403,139 @@ export function AdminDashboardPage() {
     setNewBookAuthor("");
     setNewBookDesc("");
     setNewBookFile(null);
+    setNewBookThumbnailPreview(null);
+    setNewBookThumbnailFile(null);
+    setIsGeneratingBookThumbnail(false);
     setBookFileInputKey((k) => k + 1);
+    if (singleBookAbortRef.current) {
+      singleBookAbortRef.current.abort();
+      singleBookAbortRef.current = null;
+    }
+    setSingleBookProgress(null);
+    singleBookUploadedDocRef.current = null;
   };
 
-  const handleBookFileChange = (file: File | null) => {
+  const cancelSingleBookUpload = () => {
+    if (singleBookAbortRef.current) {
+      singleBookAbortRef.current.abort();
+      singleBookAbortRef.current = null;
+    }
+    setSingleBookProgress(null);
+    singleBookUploadedDocRef.current = null;
+    setNewBookFile(null);
+    setNewBookThumbnailPreview(null);
+    setNewBookThumbnailFile(null);
+    setBookFileInputKey((k) => k + 1);
+    flashSuccess("Document upload canceled.");
+  };
+
+  const handleBookFileChange = async (file: File | null) => {
+    // Abort any existing upload in flight
+    if (singleBookAbortRef.current) {
+      singleBookAbortRef.current.abort();
+      singleBookAbortRef.current = null;
+    }
+    setSingleBookProgress(null);
+    singleBookUploadedDocRef.current = null;
     setNewBookFile(file);
-    if (file && !newBookTitle.trim()) {
-      const autoTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-      setNewBookTitle(autoTitle);
+    setNewBookThumbnailPreview(null);
+    setNewBookThumbnailFile(null);
+
+    if (!file) return;
+
+    let titleToUse = newBookTitle.trim();
+    if (!titleToUse) {
+      titleToUse = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+      setNewBookTitle(titleToUse);
+    }
+
+    // 1. Automatic Cover Thumbnail Generation from Page 1
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (isPdf) {
+      setIsGeneratingBookThumbnail(true);
+      generatePdfThumbnailFromFile(file, 600)
+        .then((thumb) => {
+          setNewBookThumbnailPreview(thumb.dataUrl);
+          setNewBookThumbnailFile(thumb.file);
+        })
+        .catch((err) => {
+          console.warn("Could not generate PDF thumbnail:", err);
+        })
+        .finally(() => {
+          setIsGeneratingBookThumbnail(false);
+        });
+    } else if (file.type.startsWith("image/")) {
+      const previewUrl = URL.createObjectURL(file);
+      setNewBookThumbnailPreview(previewUrl);
+      setNewBookThumbnailFile(file);
+    }
+
+    // 2. Upload with accurate byte progress, cancellation, and metadata extraction
+    const controller = new AbortController();
+    singleBookAbortRef.current = controller;
+    setIsGeneratingBookAbstract(true);
+
+    setSingleBookProgress({
+      percent: 0,
+      loadedBytes: 0,
+      totalBytes: file.size,
+      stage: "Uploading document file...",
+    });
+
+    try {
+      const docMeta = await uploadLibraryDocument(file, {
+        signal: controller.signal,
+        onProgress: (info) => {
+          setSingleBookProgress({
+            percent: info.percent,
+            loadedBytes: info.loadedBytes,
+            totalBytes: info.totalBytes || file.size,
+            stage: info.percent >= 98 ? "Standardizing PDF & extracting metadata..." : "Uploading document file...",
+          });
+        },
+      });
+
+      singleBookUploadedDocRef.current = {
+        url: docMeta.url,
+        file_size: docMeta.file_size,
+        suggested_title: docMeta.suggested_title,
+      };
+
+      setSingleBookProgress({
+        percent: 100,
+        loadedBytes: file.size,
+        totalBytes: file.size,
+        stage: "Document upload & processing complete!",
+      });
+
+      if (docMeta.suggested_title && !newBookTitle.trim()) {
+        setNewBookTitle(docMeta.suggested_title);
+      }
+      if (docMeta.suggested_author && !newBookAuthor.trim()) {
+        setNewBookAuthor(docMeta.suggested_author);
+      }
+      if (docMeta.abstract && !newBookDesc.trim()) {
+        setNewBookDesc(docMeta.abstract);
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") {
+        console.log("Single book upload was canceled.");
+        return;
+      }
+      console.warn("Upload or extraction warning:", err);
+      const deptObj = departments.find((d) => d.id === newBookDeptId);
+      generateAdminAbstract({
+        title: titleToUse || "Academic Publication",
+        author: newBookAuthor.trim() || undefined,
+        department: deptObj?.name,
+        type: "book",
+      })
+        .then((abstract) => {
+          setNewBookDesc((prev) => (prev.trim() ? prev : abstract));
+        })
+        .catch((e) => console.warn("Fallback abstract failed:", e));
+    } finally {
+      setIsGeneratingBookAbstract(false);
     }
   };
 
@@ -362,7 +547,7 @@ export function AdminDashboardPage() {
       const titleToUse = newBookTitle.trim() || newBookFile?.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ") || "Academic Monograph";
       const abstract = await generateAdminAbstract({
         title: titleToUse,
-        author: newBookAuthor.trim() || "AFIT Faculty",
+        author: newBookAuthor.trim() || undefined,
         department: deptObj?.name,
         type: "book",
       });
@@ -387,16 +572,54 @@ export function AdminDashboardPage() {
       effectiveTitle = editingBook?.title || "Untitled Publication";
     }
 
-    const effectiveAuthor = newBookAuthor.trim() || "AFIT Faculty";
+    const effectiveAuthor = newBookAuthor.trim() || null;
 
     setIsSavingBook(true);
     setActionError(null);
 
     try {
       let fileFields: { file_path: string; file_size: string } | undefined;
+      let finalCoverImage = editingBook?.cover_image || null;
+
+      // If a new thumbnail file was generated from PDF, upload it
+      if (newBookThumbnailFile) {
+        try {
+          finalCoverImage = await uploadGeneratedPdfThumbnail(newBookThumbnailFile);
+        } catch (err) {
+          console.warn("Failed to upload generated thumbnail, checking preview:", err);
+          if (newBookThumbnailPreview && !newBookThumbnailPreview.startsWith("blob:")) {
+            finalCoverImage = newBookThumbnailPreview;
+          }
+        }
+      }
 
       if (newBookFile) {
-        const uploaded = await uploadLibraryDocument(newBookFile);
+        let uploaded = singleBookUploadedDocRef.current;
+        if (!uploaded) {
+          const controller = new AbortController();
+          singleBookAbortRef.current = controller;
+          setSingleBookProgress({
+            percent: 0,
+            loadedBytes: 0,
+            totalBytes: newBookFile.size,
+            stage: "Uploading document file...",
+          });
+
+          const res = await uploadLibraryDocument(newBookFile, {
+            signal: controller.signal,
+            onProgress: (info) => {
+              setSingleBookProgress({
+                percent: info.percent,
+                loadedBytes: info.loadedBytes,
+                totalBytes: info.totalBytes || newBookFile.size,
+                stage: info.percent >= 98 ? "Standardizing PDF..." : "Uploading document file...",
+              });
+            },
+          });
+          uploaded = { url: res.url, file_size: res.file_size, suggested_title: res.suggested_title };
+          singleBookUploadedDocRef.current = uploaded;
+        }
+
         fileFields = { file_path: uploaded.url, file_size: uploaded.file_size };
         if (!newBookTitle.trim() && uploaded.suggested_title) {
           effectiveTitle = uploaded.suggested_title;
@@ -413,6 +636,7 @@ export function AdminDashboardPage() {
         title: effectiveTitle,
         author: effectiveAuthor,
         description: newBookDesc.trim() || null,
+        ...(finalCoverImage ? { cover_image: finalCoverImage } : {}),
         ...(fileFields || {}),
       };
 
@@ -422,7 +646,7 @@ export function AdminDashboardPage() {
       } else {
         await createAdminBook({
           ...basePayload,
-          cover_image: 'https://images.unsplash.com/photo-1555949963-ff9fe0c870eb?auto=format&fit=crop&w=800&q=80',
+          cover_image: finalCoverImage || null,
           isbn: null,
           publisher: 'AFIT Academic Press',
           publication_year: new Date().getFullYear(),
@@ -431,7 +655,7 @@ export function AdminDashboardPage() {
           status: 'published',
           uploaded_by: 'Administrator',
         });
-        flashSuccess(`"${effectiveTitle}" published as PDF.`);
+        flashSuccess(`"${effectiveTitle}" published with auto-generated PDF cover.`);
       }
 
       await loadData();
@@ -443,16 +667,13 @@ export function AdminDashboardPage() {
     }
   };
 
-  const handleDeleteBook = async (bk: Book) => {
-    if (!confirm(`Delete book "${bk.title}"?`)) return;
-    setActionError(null);
-    try {
-      await deleteAdminBook(bk.id);
-      setBooks((prev) => prev.filter((b) => b.id !== bk.id));
-      flashSuccess(`"${bk.title}" deleted.`);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to delete book.");
-    }
+  const handleDeleteBook = (bk: Book) => {
+    setDeleteTarget({
+      type: 'book',
+      id: bk.id,
+      title: `Delete Book "${bk.title}"`,
+      description: `Are you sure you want to permanently delete "${bk.title}"${bk.author ? ` by ${bk.author}` : ''}? This document will be removed from the catalog.`,
+    });
   };
 
   // --- BATCH BOOKS: multi-upload ---
@@ -465,9 +686,25 @@ export function AdminDashboardPage() {
   };
 
   const closeBatchBookModal = () => {
+    if (batchBookAbortRef.current) {
+      batchBookAbortRef.current.abort();
+      batchBookAbortRef.current = null;
+    }
+    setIsProcessingBatchBooks(false);
+    setBatchBookProgress(null);
     setIsBatchAddingBooks(false);
     setBatchBookItems([]);
     setBatchBookInputKey((k) => k + 1);
+  };
+
+  const cancelBatchBookUpload = () => {
+    if (batchBookAbortRef.current) {
+      batchBookAbortRef.current.abort();
+      batchBookAbortRef.current = null;
+    }
+    setIsProcessingBatchBooks(false);
+    setBatchBookProgress(null);
+    setActionError("Bulk upload canceled by administrator.");
   };
 
   const handleBatchBookFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -476,7 +713,7 @@ export function AdminDashboardPage() {
     const items = Array.from(files).map((f) => ({
       file: f,
       title: f.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " "),
-      author: "AFIT Faculty",
+      author: "",
       abstract: "",
       status: 'pending' as const,
     }));
@@ -489,41 +726,152 @@ export function AdminDashboardPage() {
     setActionError(null);
     const targetDeptId = batchBookDeptId || departments[0]?.id || '';
 
+    const controller = new AbortController();
+    batchBookAbortRef.current = controller;
+
+    const totalBytes = batchBookItems.reduce((sum, item) => sum + item.file.size, 0);
+    let cumulativeLoadedBytes = 0;
+    let successfulCount = 0;
+    const errors: string[] = [];
+
+    setBatchBookProgress({
+      percent: 0,
+      loadedBytes: 0,
+      totalBytes,
+      phase: `Preparing ${batchBookItems.length} documents for upload...`,
+      completedCount: 0,
+      totalCount: batchBookItems.length,
+    });
+
     try {
-      const rawFiles = batchBookItems.map((item) => item.file);
-      const uploadedDocs = await uploadLibraryDocuments(rawFiles);
+      for (let i = 0; i < batchBookItems.length; i++) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Bulk upload canceled by user.", "AbortError");
+        }
 
-      for (let i = 0; i < uploadedDocs.length; i++) {
-        const doc = uploadedDocs[i];
-        const item = batchBookItems[i];
-        const title = item.title.trim() || doc.suggested_title || doc.original_name;
-        const abstract = item.abstract.trim() || doc.abstract || "Academic research publication archived in the AFIT Institutional Repository.";
+        const currentItem = batchBookItems[i];
+        const fileSize = currentItem.file.size;
 
-        await createAdminBook({
-          department_id: targetDeptId,
-          title,
-          author: item.author.trim() || "AFIT Faculty",
-          description: abstract,
-          file_path: doc.url,
-          file_size: doc.file_size,
-          cover_image: 'https://images.unsplash.com/photo-1555949963-ff9fe0c870eb?auto=format&fit=crop&w=800&q=80',
-          isbn: null,
-          publisher: 'AFIT Academic Press',
-          publication_year: new Date().getFullYear(),
-          edition: '1st',
-          category: 'Textbook',
-          status: 'published',
-          uploaded_by: 'Administrator',
+        // Mark this item as uploading
+        setBatchBookItems((prev) =>
+          prev.map((it, idx) => (idx === i ? { ...it, status: "uploading" as const } : it))
+        );
+
+        setBatchBookProgress({
+          percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 0,
+          loadedBytes: cumulativeLoadedBytes,
+          totalBytes,
+          phase: `Uploading document ${i + 1} of ${batchBookItems.length}: "${currentItem.title.slice(0, 28)}..."`,
+          completedCount: successfulCount,
+          totalCount: batchBookItems.length,
         });
+
+        try {
+          // 1. Upload individual document file (completely avoids 413 Payload Too Large)
+          const doc = await uploadLibraryDocument(currentItem.file, {
+            signal: controller.signal,
+            onProgress: (info) => {
+              const currentTotalLoaded = cumulativeLoadedBytes + (info.loadedBytes || 0);
+              const pct = totalBytes > 0
+                ? Math.min(Math.round((currentTotalLoaded / totalBytes) * 100), 98)
+                : Math.round(((i + (info.percent / 100)) / batchBookItems.length) * 100);
+
+              setBatchBookProgress({
+                percent: pct,
+                loadedBytes: currentTotalLoaded,
+                totalBytes,
+                phase: info.percent >= 98
+                  ? `Standardizing PDF & extracting metadata for "${currentItem.title.slice(0, 24)}..."`
+                  : `Uploading document ${i + 1} of ${batchBookItems.length} (${info.percent}%)...`,
+                completedCount: successfulCount,
+                totalCount: batchBookItems.length,
+              });
+            },
+          });
+
+          // 2. Generate cover thumbnail if PDF
+          let batchCoverUrl: string | null = null;
+          if (currentItem.file && (currentItem.file.type === "application/pdf" || currentItem.file.name.toLowerCase().endsWith(".pdf"))) {
+            try {
+              const thumb = await generatePdfThumbnailFromFile(currentItem.file, 600);
+              batchCoverUrl = await uploadGeneratedPdfThumbnail(thumb.file);
+            } catch (err) {
+              console.warn("Could not generate batch PDF thumbnail:", err);
+            }
+          }
+
+          // 3. Create book record in database
+          const title = currentItem.title.trim() || doc.suggested_title || currentItem.file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+          const author = currentItem.author.trim() || doc.suggested_author || null;
+          const abstract = currentItem.abstract.trim() || doc.abstract || "Academic research publication archived in the AFIT Institutional Repository.";
+
+          await createAdminBook({
+            department_id: targetDeptId,
+            title,
+            author,
+            description: abstract,
+            file_path: doc.url,
+            file_size: doc.file_size,
+            cover_image: batchCoverUrl || null,
+            isbn: null,
+            publisher: doc.suggested_publisher || 'AFIT Academic Press',
+            publication_year: doc.suggested_year ? parseInt(doc.suggested_year) || new Date().getFullYear() : new Date().getFullYear(),
+            edition: '1st',
+            category: 'Textbook',
+            status: 'published',
+            uploaded_by: 'Administrator',
+          });
+
+          successfulCount++;
+          cumulativeLoadedBytes += fileSize;
+
+          // Mark this item as done
+          setBatchBookItems((prev) =>
+            prev.map((it, idx) => (idx === i ? { ...it, status: "done" as const } : it))
+          );
+
+          setBatchBookProgress({
+            percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 100,
+            loadedBytes: cumulativeLoadedBytes,
+            totalBytes,
+            phase: `Published ${successfulCount} of ${batchBookItems.length}: "${title.slice(0, 26)}..."`,
+            completedCount: successfulCount,
+            totalCount: batchBookItems.length,
+          });
+        } catch (itemErr: unknown) {
+          if ((itemErr as { name?: string })?.name === "AbortError") {
+            throw itemErr;
+          }
+          const msg = itemErr instanceof Error ? itemErr.message : "Upload failed";
+          errors.push(`"${currentItem.file.name}": ${msg}`);
+          cumulativeLoadedBytes += fileSize;
+
+          setBatchBookItems((prev) =>
+            prev.map((it, idx) => (idx === i ? { ...it, status: "error" as const, errorMessage: msg } : it))
+          );
+        }
       }
 
-      flashSuccess(`Successfully published ${uploadedDocs.length} books as standardized PDFs!`);
       await loadData();
-      closeBatchBookModal();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to process batch books.");
+
+      if (errors.length === 0) {
+        flashSuccess(`Successfully published all ${successfulCount} books with auto-generated cover thumbnails!`);
+        closeBatchBookModal();
+      } else if (successfulCount > 0) {
+        flashSuccess(`Published ${successfulCount} books. ${errors.length} document(s) failed: ${errors.join("; ")}`);
+      } else {
+        setActionError(`Bulk upload failed: ${errors.join("; ")}`);
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") {
+        setActionError("Batch upload canceled by administrator.");
+      } else {
+        setActionError(err instanceof Error ? err.message : "Failed to process batch books.");
+      }
     } finally {
       setIsProcessingBatchBooks(false);
+      setBatchBookProgress(null);
+      batchBookAbortRef.current = null;
     }
   };
 
@@ -535,6 +883,9 @@ export function AdminDashboardPage() {
     setNewJournalDeptId(departments[0]?.id || "");
     setNewJournalDesc("");
     setNewJournalFile(null);
+    setNewJournalThumbnailPreview(null);
+    setNewJournalThumbnailFile(null);
+    setIsGeneratingJournalThumbnail(false);
     setJournalFileInputKey((k) => k + 1);
     setIsAddingJournal(true);
   };
@@ -545,24 +896,147 @@ export function AdminDashboardPage() {
     setNewJournalDeptId(jr.department_id || departments[0]?.id || "");
     setNewJournalDesc(jr.description || "");
     setNewJournalFile(null);
+    setNewJournalThumbnailPreview(jr.cover_image || null);
+    setNewJournalThumbnailFile(null);
+    setIsGeneratingJournalThumbnail(false);
     setJournalFileInputKey((k) => k + 1);
     setIsAddingJournal(true);
   };
 
   const closeJournalModal = () => {
+    if (singleJournalAbortRef.current) {
+      singleJournalAbortRef.current.abort();
+      singleJournalAbortRef.current = null;
+    }
+    setSingleJournalProgress(null);
+    singleJournalUploadedDocRef.current = null;
     setIsAddingJournal(false);
     setEditingJournal(null);
     setNewJournalTitle("");
     setNewJournalDesc("");
     setNewJournalFile(null);
+    setNewJournalThumbnailPreview(null);
+    setNewJournalThumbnailFile(null);
+    setIsGeneratingJournalThumbnail(false);
     setJournalFileInputKey((k) => k + 1);
   };
 
-  const handleJournalFileChange = (file: File | null) => {
+  const cancelSingleJournalUpload = () => {
+    if (singleJournalAbortRef.current) {
+      singleJournalAbortRef.current.abort();
+      singleJournalAbortRef.current = null;
+    }
+    setSingleJournalProgress(null);
+    singleJournalUploadedDocRef.current = null;
+    setNewJournalFile(null);
+    setNewJournalThumbnailPreview(null);
+    setNewJournalThumbnailFile(null);
+    setJournalFileInputKey((k) => k + 1);
+    flashSuccess("Journal upload canceled.");
+  };
+
+  const handleJournalFileChange = async (file: File | null) => {
+    if (singleJournalAbortRef.current) {
+      singleJournalAbortRef.current.abort();
+      singleJournalAbortRef.current = null;
+    }
+    setSingleJournalProgress(null);
+    singleJournalUploadedDocRef.current = null;
     setNewJournalFile(file);
-    if (file && !newJournalTitle.trim()) {
-      const autoTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-      setNewJournalTitle(autoTitle);
+    setNewJournalThumbnailPreview(null);
+    setNewJournalThumbnailFile(null);
+
+    if (!file) return;
+
+    let titleToUse = newJournalTitle.trim();
+    if (!titleToUse) {
+      titleToUse = file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+      setNewJournalTitle(titleToUse);
+    }
+
+    // 1. Automatic Cover Thumbnail Generation from Page 1
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (isPdf) {
+      setIsGeneratingJournalThumbnail(true);
+      generatePdfThumbnailFromFile(file, 600)
+        .then((thumb) => {
+          setNewJournalThumbnailPreview(thumb.dataUrl);
+          setNewJournalThumbnailFile(thumb.file);
+        })
+        .catch((err) => {
+          console.warn("Could not generate journal PDF thumbnail:", err);
+        })
+        .finally(() => {
+          setIsGeneratingJournalThumbnail(false);
+        });
+    } else if (file.type.startsWith("image/")) {
+      const previewUrl = URL.createObjectURL(file);
+      setNewJournalThumbnailPreview(previewUrl);
+      setNewJournalThumbnailFile(file);
+    }
+
+    // 2. Upload file with progress & auto abstract extraction
+    const controller = new AbortController();
+    singleJournalAbortRef.current = controller;
+    setIsGeneratingJournalAbstract(true);
+
+    setSingleJournalProgress({
+      percent: 0,
+      loadedBytes: 0,
+      totalBytes: file.size,
+      stage: "Uploading journal file...",
+    });
+
+    try {
+      const docMeta = await uploadLibraryDocument(file, {
+        signal: controller.signal,
+        onProgress: (info) => {
+          setSingleJournalProgress({
+            percent: info.percent,
+            loadedBytes: info.loadedBytes,
+            totalBytes: info.totalBytes || file.size,
+            stage: info.percent >= 98 ? "Extracting metadata & converting to PDF..." : "Uploading journal file...",
+          });
+        },
+      });
+
+      singleJournalUploadedDocRef.current = {
+        url: docMeta.url,
+        file_size: docMeta.file_size,
+        suggested_title: docMeta.suggested_title,
+      };
+
+      setSingleJournalProgress({
+        percent: 100,
+        loadedBytes: file.size,
+        totalBytes: file.size,
+        stage: "Journal upload ready!",
+      });
+
+      if (docMeta.suggested_title && !newJournalTitle.trim()) {
+        setNewJournalTitle(docMeta.suggested_title);
+      }
+      if (docMeta.abstract && !newJournalDesc.trim()) {
+        setNewJournalDesc(docMeta.abstract);
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") {
+        console.log("Journal upload canceled.");
+        return;
+      }
+      console.warn("Journal auto-upload fallback:", err);
+      const deptObj = departments.find((d) => d.id === newJournalDeptId);
+      generateAdminAbstract({
+        title: titleToUse || "Journal Research Paper",
+        department: deptObj?.name,
+        type: "journal",
+      })
+        .then((abstract) => {
+          setNewJournalDesc((prev) => (prev.trim() ? prev : abstract));
+        })
+        .catch((e) => console.warn("Fallback abstract failed:", e));
+    } finally {
+      setIsGeneratingJournalAbstract(false);
     }
   };
 
@@ -603,9 +1077,47 @@ export function AdminDashboardPage() {
 
     try {
       let fileFields: { file_path: string; file_size: string } | undefined;
+      let finalCoverImage = editingJournal?.cover_image || null;
+
+      // If a new thumbnail was generated
+      if (newJournalThumbnailFile) {
+        try {
+          finalCoverImage = await uploadGeneratedPdfThumbnail(newJournalThumbnailFile);
+        } catch (err) {
+          console.warn("Failed to upload generated thumbnail, checking preview:", err);
+          if (newJournalThumbnailPreview && !newJournalThumbnailPreview.startsWith("blob:")) {
+            finalCoverImage = newJournalThumbnailPreview;
+          }
+        }
+      }
 
       if (newJournalFile) {
-        const uploaded = await uploadLibraryDocument(newJournalFile);
+        let uploaded = singleJournalUploadedDocRef.current;
+        if (!uploaded) {
+          const controller = new AbortController();
+          singleJournalAbortRef.current = controller;
+          setSingleJournalProgress({
+            percent: 0,
+            loadedBytes: 0,
+            totalBytes: newJournalFile.size,
+            stage: "Uploading journal file...",
+          });
+
+          const res = await uploadLibraryDocument(newJournalFile, {
+            signal: controller.signal,
+            onProgress: (info) => {
+              setSingleJournalProgress({
+                percent: info.percent,
+                loadedBytes: info.loadedBytes,
+                totalBytes: info.totalBytes || newJournalFile.size,
+                stage: info.percent >= 98 ? "Standardizing PDF..." : "Uploading journal file...",
+              });
+            },
+          });
+          uploaded = { url: res.url, file_size: res.file_size, suggested_title: res.suggested_title };
+          singleJournalUploadedDocRef.current = uploaded;
+        }
+
         fileFields = { file_path: uploaded.url, file_size: uploaded.file_size };
         if (!newJournalTitle.trim() && uploaded.suggested_title) {
           effectiveTitle = uploaded.suggested_title;
@@ -621,6 +1133,7 @@ export function AdminDashboardPage() {
         department_id: newJournalDeptId || departments[0]?.id || '',
         title: effectiveTitle,
         description: newJournalDesc.trim() || null,
+        ...(finalCoverImage ? { cover_image: finalCoverImage } : {}),
         ...(fileFields || {}),
       };
 
@@ -630,7 +1143,7 @@ export function AdminDashboardPage() {
       } else {
         await createAdminJournal({
           ...basePayload,
-          cover_image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80',
+          cover_image: finalCoverImage || null,
           publisher: 'AFIT Research',
           issn: '2800-1111',
           volume: 'Vol. 6',
@@ -640,7 +1153,7 @@ export function AdminDashboardPage() {
           status: 'published',
           uploaded_by: 'Administrator',
         });
-        flashSuccess(`"${effectiveTitle}" published as PDF.`);
+        flashSuccess(`"${effectiveTitle}" published with auto-generated PDF cover.`);
       }
 
       await loadData();
@@ -652,15 +1165,38 @@ export function AdminDashboardPage() {
     }
   };
 
-  const handleDeleteJournal = async (jr: Journal) => {
-    if (!confirm(`Delete journal "${jr.title}"?`)) return;
+  const handleDeleteJournal = (jr: Journal) => {
+    setDeleteTarget({
+      type: 'journal',
+      id: jr.id,
+      title: `Delete Journal "${jr.title}"`,
+      description: `Are you sure you want to permanently delete "${jr.title}" (${jr.publisher || 'AFIT Press'})? This research publication will be removed from the catalog.`,
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeletingTarget(true);
     setActionError(null);
     try {
-      await deleteAdminJournal(jr.id);
-      setJournals((prev) => prev.filter((j) => j.id !== jr.id));
-      flashSuccess(`"${jr.title}" deleted.`);
+      if (deleteTarget.type === 'department') {
+        await deleteAdminDepartment(deleteTarget.id);
+        setDepartments((prev) => prev.filter((d) => d.id !== deleteTarget.id));
+        flashSuccess(`Department deleted successfully.`);
+      } else if (deleteTarget.type === 'book') {
+        await deleteAdminBook(deleteTarget.id);
+        setBooks((prev) => prev.filter((b) => b.id !== deleteTarget.id));
+        flashSuccess(`Book "${deleteTarget.title}" deleted successfully.`);
+      } else if (deleteTarget.type === 'journal') {
+        await deleteAdminJournal(deleteTarget.id);
+        setJournals((prev) => prev.filter((j) => j.id !== deleteTarget.id));
+        flashSuccess(`Journal "${deleteTarget.title}" deleted successfully.`);
+      }
+      setDeleteTarget(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to delete journal.");
+      setActionError(err instanceof Error ? err.message : `Failed to delete ${deleteTarget.type}.`);
+    } finally {
+      setIsDeletingTarget(false);
     }
   };
 
@@ -674,9 +1210,25 @@ export function AdminDashboardPage() {
   };
 
   const closeBatchJournalModal = () => {
+    if (batchJournalAbortRef.current) {
+      batchJournalAbortRef.current.abort();
+      batchJournalAbortRef.current = null;
+    }
+    setIsProcessingBatchJournals(false);
+    setBatchJournalProgress(null);
     setIsBatchAddingJournals(false);
     setBatchJournalItems([]);
     setBatchJournalInputKey((k) => k + 1);
+  };
+
+  const cancelBatchJournalUpload = () => {
+    if (batchJournalAbortRef.current) {
+      batchJournalAbortRef.current.abort();
+      batchJournalAbortRef.current = null;
+    }
+    setIsProcessingBatchJournals(false);
+    setBatchJournalProgress(null);
+    setActionError("Bulk journal upload canceled by administrator.");
   };
 
   const handleBatchJournalFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -698,41 +1250,152 @@ export function AdminDashboardPage() {
     setActionError(null);
     const targetDeptId = batchJournalDeptId || departments[0]?.id || '';
 
+    const controller = new AbortController();
+    batchJournalAbortRef.current = controller;
+
+    const totalBytes = batchJournalItems.reduce((sum, item) => sum + item.file.size, 0);
+    let cumulativeLoadedBytes = 0;
+    let successfulCount = 0;
+    const errors: string[] = [];
+
+    setBatchJournalProgress({
+      percent: 0,
+      loadedBytes: 0,
+      totalBytes,
+      phase: `Preparing ${batchJournalItems.length} journal files for upload...`,
+      completedCount: 0,
+      totalCount: batchJournalItems.length,
+    });
+
     try {
-      const rawFiles = batchJournalItems.map((item) => item.file);
-      const uploadedDocs = await uploadLibraryDocuments(rawFiles);
+      for (let i = 0; i < batchJournalItems.length; i++) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Bulk upload canceled by user.", "AbortError");
+        }
 
-      for (let i = 0; i < uploadedDocs.length; i++) {
-        const doc = uploadedDocs[i];
-        const item = batchJournalItems[i];
-        const title = item.title.trim() || doc.suggested_title || doc.original_name;
-        const abstract = item.abstract.trim() || doc.abstract || "Peer-reviewed research paper cataloged in AFIT Periodicals.";
+        const currentItem = batchJournalItems[i];
+        const fileSize = currentItem.file.size;
 
-        await createAdminJournal({
-          department_id: targetDeptId,
-          title,
-          description: abstract,
-          file_path: doc.url,
-          file_size: doc.file_size,
-          cover_image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80',
-          publisher: item.publisher.trim() || 'AFIT Research',
-          issn: '2800-1111',
-          volume: 'Vol. 6',
-          issue: 'Issue 1',
-          publication_date: new Date().toISOString().split('T')[0],
-          category: 'Journal',
-          status: 'published',
-          uploaded_by: 'Administrator',
+        // Mark this item as uploading
+        setBatchJournalItems((prev) =>
+          prev.map((it, idx) => (idx === i ? { ...it, status: "uploading" as const } : it))
+        );
+
+        setBatchJournalProgress({
+          percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 0,
+          loadedBytes: cumulativeLoadedBytes,
+          totalBytes,
+          phase: `Uploading journal ${i + 1} of ${batchJournalItems.length}: "${currentItem.title.slice(0, 28)}..."`,
+          completedCount: successfulCount,
+          totalCount: batchJournalItems.length,
         });
+
+        try {
+          // 1. Upload individual document file (completely avoids 413 Payload Too Large)
+          const doc = await uploadLibraryDocument(currentItem.file, {
+            signal: controller.signal,
+            onProgress: (info) => {
+              const currentTotalLoaded = cumulativeLoadedBytes + (info.loadedBytes || 0);
+              const pct = totalBytes > 0
+                ? Math.min(Math.round((currentTotalLoaded / totalBytes) * 100), 98)
+                : Math.round(((i + (info.percent / 100)) / batchJournalItems.length) * 100);
+
+              setBatchJournalProgress({
+                percent: pct,
+                loadedBytes: currentTotalLoaded,
+                totalBytes,
+                phase: info.percent >= 98
+                  ? `Standardizing PDF & extracting metadata for "${currentItem.title.slice(0, 24)}..."`
+                  : `Uploading journal ${i + 1} of ${batchJournalItems.length} (${info.percent}%)...`,
+                completedCount: successfulCount,
+                totalCount: batchJournalItems.length,
+              });
+            },
+          });
+
+          // 2. Generate cover thumbnail if PDF
+          let batchCoverUrl = 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80';
+          if (currentItem.file && (currentItem.file.type === "application/pdf" || currentItem.file.name.toLowerCase().endsWith(".pdf"))) {
+            try {
+              const thumb = await generatePdfThumbnailFromFile(currentItem.file, 600);
+              const uploadedCover = await uploadGeneratedPdfThumbnail(thumb.file);
+              if (uploadedCover) batchCoverUrl = uploadedCover;
+            } catch (err) {
+              console.warn("Could not generate batch journal PDF thumbnail:", err);
+            }
+          }
+
+          // 3. Create journal record in database
+          const title = currentItem.title.trim() || doc.suggested_title || currentItem.file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+          const abstract = currentItem.abstract.trim() || doc.abstract || "Peer-reviewed research paper cataloged in AFIT Periodicals.";
+
+          await createAdminJournal({
+            department_id: targetDeptId,
+            title,
+            description: abstract,
+            file_path: doc.url,
+            file_size: doc.file_size,
+            cover_image: batchCoverUrl,
+            publisher: currentItem.publisher.trim() || doc.suggested_publisher || 'AFIT Research',
+            issn: '2800-1111',
+            volume: 'Vol. 6',
+            issue: 'Issue 1',
+            publication_date: new Date().toISOString().split('T')[0],
+            category: 'Journal',
+            status: 'published',
+            uploaded_by: 'Administrator',
+          });
+
+          successfulCount++;
+          cumulativeLoadedBytes += fileSize;
+
+          // Mark this item as done
+          setBatchJournalItems((prev) =>
+            prev.map((it, idx) => (idx === i ? { ...it, status: "done" as const } : it))
+          );
+
+          setBatchJournalProgress({
+            percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 100,
+            loadedBytes: cumulativeLoadedBytes,
+            totalBytes,
+            phase: `Published ${successfulCount} of ${batchJournalItems.length}: "${title.slice(0, 26)}..."`,
+            completedCount: successfulCount,
+            totalCount: batchJournalItems.length,
+          });
+        } catch (itemErr: unknown) {
+          if ((itemErr as { name?: string })?.name === "AbortError") {
+            throw itemErr;
+          }
+          const msg = itemErr instanceof Error ? itemErr.message : "Upload failed";
+          errors.push(`"${currentItem.file.name}": ${msg}`);
+          cumulativeLoadedBytes += fileSize;
+
+          setBatchJournalItems((prev) =>
+            prev.map((it, idx) => (idx === i ? { ...it, status: "error" as const, errorMessage: msg } : it))
+          );
+        }
       }
 
-      flashSuccess(`Successfully published ${uploadedDocs.length} journal papers as standardized PDFs!`);
       await loadData();
-      closeBatchJournalModal();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to process batch journals.");
+
+      if (errors.length === 0) {
+        flashSuccess(`Successfully published all ${successfulCount} journal papers as standardized PDFs!`);
+        closeBatchJournalModal();
+      } else if (successfulCount > 0) {
+        flashSuccess(`Published ${successfulCount} journals. ${errors.length} file(s) failed: ${errors.join("; ")}`);
+      } else {
+        setActionError(`Bulk upload failed: ${errors.join("; ")}`);
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") {
+        setActionError("Bulk journal upload canceled by administrator.");
+      } else {
+        setActionError(err instanceof Error ? err.message : "Failed to process batch journals.");
+      }
     } finally {
       setIsProcessingBatchJournals(false);
+      setBatchJournalProgress(null);
+      batchJournalAbortRef.current = null;
     }
   };
 
@@ -858,7 +1521,7 @@ export function AdminDashboardPage() {
           onClick={() => setActiveTab('carousel')}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${activeTab === 'carousel' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-muted/60 text-muted-foreground hover:bg-muted'}`}
         >
-          <Sparkles aria-hidden="true" className="size-3.5" />
+          <Layers aria-hidden="true" className="size-3.5" />
           <span>Spotlight Carousel</span>
         </button>
         <button
@@ -1027,7 +1690,7 @@ export function AdminDashboardPage() {
               <h2 className="text-lg font-bold font-serif text-foreground mb-4">Quick Actions</h2>
               <div className="grid gap-3">
                 <Button className="justify-start gap-2" onClick={() => setActiveTab('carousel')}>
-                  <Sparkles aria-hidden="true" className="size-4" /> Manage Homepage Spotlight Carousel
+                  <Layers aria-hidden="true" className="size-4" /> Manage Homepage Spotlight Carousel
                 </Button>
                 <Button variant="secondary" className="justify-start gap-2" onClick={() => { setActiveTab('departments'); openCreateDept(); }}>
                   <Plus aria-hidden="true" className="size-4" /> Create New Department
@@ -1254,21 +1917,41 @@ export function AdminDashboardPage() {
                   <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
                     {batchBookItems.map((item, idx) => (
                       <div key={idx} className="flex flex-col sm:flex-row items-start sm:items-center gap-3 rounded-xl border border-border bg-muted/20 p-3">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-medium text-foreground truncate">{item.file.name}</p>
-                          <p className="text-2xs text-muted-foreground">{(item.file.size / 1024).toFixed(0)} KB</p>
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                          {item.status === 'uploading' && (
+                            <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                          )}
+                          {item.status === 'done' && (
+                            <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                          )}
+                          {item.status === 'error' && (
+                            <AlertCircle className="size-4 text-destructive shrink-0" />
+                          )}
+                          {item.status === 'pending' && (
+                            <FileText className="size-4 text-muted-foreground shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-foreground truncate">{item.file.name}</p>
+                            <p className="text-2xs text-muted-foreground">
+                              {(item.file.size / 1024).toFixed(0)} KB
+                              {item.errorMessage && (
+                                <span className="text-destructive ml-2 font-medium">({item.errorMessage})</span>
+                              )}
+                            </p>
+                          </div>
                         </div>
                         <div className="flex-1 w-full sm:w-auto">
                           <input
                             type="text"
                             placeholder="Title (defaults to filename)"
                             value={item.title}
+                            disabled={isProcessingBatchBooks}
                             onChange={(e) => {
                               const updated = [...batchBookItems];
                               updated[idx].title = e.target.value;
                               setBatchBookItems(updated);
                             }}
-                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground"
+                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground disabled:opacity-60"
                           />
                         </div>
                         <div className="w-full sm:w-36">
@@ -1276,32 +1959,79 @@ export function AdminDashboardPage() {
                             type="text"
                             placeholder="Author"
                             value={item.author}
+                            disabled={isProcessingBatchBooks}
                             onChange={(e) => {
                               const updated = [...batchBookItems];
                               updated[idx].author = e.target.value;
                               setBatchBookItems(updated);
                             }}
-                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground"
+                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground disabled:opacity-60"
                           />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBatchBookItems(batchBookItems.filter((_, i) => i !== idx));
-                          }}
-                          className="text-muted-foreground hover:text-destructive text-xs p-1"
-                          title="Remove item"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
+                        {!isProcessingBatchBooks && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBatchBookItems(batchBookItems.filter((_, i) => i !== idx));
+                            }}
+                            className="text-muted-foreground hover:text-destructive text-xs p-1"
+                            title="Remove item"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
+              {/* Real-time Accurate Bulk Upload Progress Bar & Cancel */}
+              {isProcessingBatchBooks && batchBookProgress && (
+                <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-foreground flex items-center gap-2">
+                      <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                      <span>{batchBookProgress.phase}</span>
+                    </span>
+                    <span className="font-mono font-bold text-primary text-sm">{batchBookProgress.percent}%</span>
+                  </div>
+
+                  <div className="w-full h-3 rounded-full bg-muted/60 overflow-hidden border border-border/50 p-0.5">
+                    <div
+                      className="h-full bg-primary rounded-full transition-all duration-300 shadow-xs"
+                      style={{ width: `${Math.max(batchBookProgress.percent, 3)}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-2xs text-muted-foreground pt-0.5">
+                    <span>
+                      {(batchBookProgress.loadedBytes / (1024 * 1024)).toFixed(1)} MB / {(batchBookProgress.totalBytes / (1024 * 1024)).toFixed(1)} MB total
+                    </span>
+                    <button
+                      type="button"
+                      onClick={cancelBatchBookUpload}
+                      className="text-destructive font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="size-3.5" /> Cancel Bulk Upload
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-3 pt-2">
-                <Button type="button" variant="ghost" onClick={closeBatchBookModal}>Cancel</Button>
+                {isProcessingBatchBooks ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={cancelBatchBookUpload}
+                    className="gap-1.5"
+                  >
+                    <X className="size-4" /> Cancel Upload
+                  </Button>
+                ) : (
+                  <Button type="button" variant="ghost" onClick={closeBatchBookModal}>Cancel</Button>
+                )}
                 <Button
                   type="button"
                   disabled={batchBookItems.length === 0 || isProcessingBatchBooks}
@@ -1310,7 +2040,7 @@ export function AdminDashboardPage() {
                   {isProcessingBatchBooks ? (
                     <>
                       <Loader2 className="size-4 animate-spin mr-2" />
-                      Converting to PDF & Publishing ({batchBookItems.length})...
+                      Processing ({batchBookItems.length} books)...
                     </>
                   ) : (
                     <>
@@ -1345,11 +2075,11 @@ export function AdminDashboardPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">
-                      Author(s) <span className="font-normal lowercase text-muted-foreground">(optional — defaults to AFIT Faculty)</span>
+                      Author(s) <span className="font-normal lowercase text-muted-foreground">(optional — auto-detected from book, left blank if not specified)</span>
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. Prof. J. Doe"
+                      placeholder="e.g. Prof. J. Doe (or leave blank if missing)"
                       value={newBookAuthor}
                       onChange={e => setNewBookAuthor(e.target.value)}
                       className="w-full rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-sm text-foreground focus:ring-2 focus:ring-primary"
@@ -1379,13 +2109,81 @@ export function AdminDashboardPage() {
                       className="w-full rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-primary-foreground"
                     />
                     <p className="mt-1 text-2xs text-muted-foreground">
-                      Accepts all file formats (DOCX, PDF, TXT, EPUB, etc.) — automatically converted to PDF when stored.
+                      Accepts all file formats (PDF, DOCX, TXT, EPUB) — Page 1 of any PDF is automatically rendered as the official book cover thumbnail!
                     </p>
                     {editingBook && !newBookFile && (
                       <p className="mt-0.5 text-2xs text-muted-foreground">Current file: {editingBook.file_size || 'on record'}. Leave empty to keep it.</p>
                     )}
                   </div>
                 </div>
+
+                {/* Single Book Upload Progress Bar & Cancel */}
+                {singleBookProgress && (
+                  <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-foreground flex items-center gap-2">
+                        {singleBookProgress.percent < 100 ? (
+                          <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                        )}
+                        <span>{singleBookProgress.stage}</span>
+                      </span>
+                      <span className="font-mono font-bold text-primary text-sm">{singleBookProgress.percent}%</span>
+                    </div>
+
+                    <div className="w-full h-2.5 rounded-full bg-muted/60 overflow-hidden border border-border/50 p-0.5">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 shadow-xs ${
+                          singleBookProgress.percent === 100 ? "bg-emerald-500" : "bg-primary"
+                        }`}
+                        style={{ width: `${Math.max(singleBookProgress.percent, 3)}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-2xs text-muted-foreground pt-0.5">
+                      <span>
+                        {(singleBookProgress.loadedBytes / (1024 * 1024)).toFixed(1)} MB / {(singleBookProgress.totalBytes / (1024 * 1024)).toFixed(1)} MB
+                      </span>
+                      <button
+                        type="button"
+                        onClick={cancelSingleBookUpload}
+                        className="text-destructive font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="size-3.5" /> Cancel Upload
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isGeneratingBookThumbnail && (
+                  <div className="flex items-center gap-2.5 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-primary font-medium animate-pulse">
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Extracting Page 1 and generating high-resolution cover thumbnail...</span>
+                  </div>
+                )}
+
+                {newBookThumbnailPreview && (
+                  <div className="flex items-center gap-4 rounded-xl border border-border bg-muted/30 p-3">
+                    <div className="h-24 w-16 overflow-hidden rounded-md border border-border bg-white shadow-xs shrink-0">
+                      <img
+                        src={newBookThumbnailPreview}
+                        alt="Book cover preview"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-2xs font-semibold text-emerald-600">
+                        <CheckCircle2 className="size-3" /> PDF Cover Generated
+                      </span>
+                      <p className="text-xs font-semibold text-foreground">Auto-Generated Thumbnail Ready</p>
+                      <p className="text-2xs text-muted-foreground">
+                        Page 1 of the uploaded document will serve as the cover image for books cataloged across the repository.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">Description / Abstract</label>
@@ -1401,10 +2199,7 @@ export function AdminDashboardPage() {
                           <span>Generating Abstract...</span>
                         </>
                       ) : (
-                        <>
-                          <Sparkles className="size-3.5" />
-                          <span>Auto-generate Abstract with AI</span>
-                        </>
+                        <span>Auto-generate Abstract</span>
                       )}
                     </button>
                   </div>
@@ -1433,6 +2228,7 @@ export function AdminDashboardPage() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    <th className="p-4 w-20">Cover</th>
                     <th className="p-4">Title</th>
                     <th className="p-4">Author</th>
                     <th className="p-4">Department</th>
@@ -1445,6 +2241,19 @@ export function AdminDashboardPage() {
                     const dept = departments.find(d => d.id === bk.department_id);
                     return (
                       <tr key={bk.id} className="hover:bg-muted/30">
+                        <td className="p-4">
+                          <div className="h-16 w-12 rounded overflow-hidden shadow-2xs border border-border bg-muted">
+                            <BookCoverThumbnail
+                              title={bk.title}
+                              author={bk.author}
+                              coverImage={bk.cover_image}
+                              filePath={bk.file_path}
+                              category={bk.category}
+                              className="h-full w-full"
+                              showBadge={false}
+                            />
+                          </div>
+                        </td>
                         <td className="p-4 font-bold text-foreground font-serif">{bk.title}</td>
                         <td className="p-4 text-muted-foreground">{bk.author}</td>
                         <td className="p-4 font-medium text-primary">{dept?.name || 'General'}</td>
@@ -1538,21 +2347,41 @@ export function AdminDashboardPage() {
                   <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
                     {batchJournalItems.map((item, idx) => (
                       <div key={idx} className="flex flex-col sm:flex-row items-start sm:items-center gap-3 rounded-xl border border-border bg-muted/20 p-3">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-medium text-foreground truncate">{item.file.name}</p>
-                          <p className="text-2xs text-muted-foreground">{(item.file.size / 1024).toFixed(0)} KB</p>
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                          {item.status === 'uploading' && (
+                            <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                          )}
+                          {item.status === 'done' && (
+                            <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                          )}
+                          {item.status === 'error' && (
+                            <AlertCircle className="size-4 text-destructive shrink-0" />
+                          )}
+                          {item.status === 'pending' && (
+                            <FileText className="size-4 text-muted-foreground shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-foreground truncate">{item.file.name}</p>
+                            <p className="text-2xs text-muted-foreground">
+                              {(item.file.size / 1024).toFixed(0)} KB
+                              {item.errorMessage && (
+                                <span className="text-destructive ml-2 font-medium">({item.errorMessage})</span>
+                              )}
+                            </p>
+                          </div>
                         </div>
                         <div className="flex-1 w-full sm:w-auto">
                           <input
                             type="text"
                             placeholder="Title (defaults to filename)"
                             value={item.title}
+                            disabled={isProcessingBatchJournals}
                             onChange={(e) => {
                               const updated = [...batchJournalItems];
                               updated[idx].title = e.target.value;
                               setBatchJournalItems(updated);
                             }}
-                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground"
+                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground disabled:opacity-60"
                           />
                         </div>
                         <div className="w-full sm:w-36">
@@ -1560,32 +2389,79 @@ export function AdminDashboardPage() {
                             type="text"
                             placeholder="Publisher"
                             value={item.publisher}
+                            disabled={isProcessingBatchJournals}
                             onChange={(e) => {
                               const updated = [...batchJournalItems];
                               updated[idx].publisher = e.target.value;
                               setBatchJournalItems(updated);
                             }}
-                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground"
+                            className="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground disabled:opacity-60"
                           />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBatchJournalItems(batchJournalItems.filter((_, i) => i !== idx));
-                          }}
-                          className="text-muted-foreground hover:text-destructive text-xs p-1"
-                          title="Remove item"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
+                        {!isProcessingBatchJournals && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBatchJournalItems(batchJournalItems.filter((_, i) => i !== idx));
+                            }}
+                            className="text-muted-foreground hover:text-destructive text-xs p-1"
+                            title="Remove item"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
+              {/* Real-time Accurate Bulk Upload Progress Bar & Cancel */}
+              {isProcessingBatchJournals && batchJournalProgress && (
+                <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-foreground flex items-center gap-2">
+                      <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                      <span>{batchJournalProgress.phase}</span>
+                    </span>
+                    <span className="font-mono font-bold text-primary text-sm">{batchJournalProgress.percent}%</span>
+                  </div>
+
+                  <div className="w-full h-3 rounded-full bg-muted/60 overflow-hidden border border-border/50 p-0.5">
+                    <div
+                      className="h-full bg-primary rounded-full transition-all duration-300 shadow-xs"
+                      style={{ width: `${Math.max(batchJournalProgress.percent, 3)}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-2xs text-muted-foreground pt-0.5">
+                    <span>
+                      {(batchJournalProgress.loadedBytes / (1024 * 1024)).toFixed(1)} MB / {(batchJournalProgress.totalBytes / (1024 * 1024)).toFixed(1)} MB total
+                    </span>
+                    <button
+                      type="button"
+                      onClick={cancelBatchJournalUpload}
+                      className="text-destructive font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="size-3.5" /> Cancel Bulk Upload
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-3 pt-2">
-                <Button type="button" variant="ghost" onClick={closeBatchJournalModal}>Cancel</Button>
+                {isProcessingBatchJournals ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={cancelBatchJournalUpload}
+                    className="gap-1.5"
+                  >
+                    <X className="size-4" /> Cancel Upload
+                  </Button>
+                ) : (
+                  <Button type="button" variant="ghost" onClick={closeBatchJournalModal}>Cancel</Button>
+                )}
                 <Button
                   type="button"
                   disabled={batchJournalItems.length === 0 || isProcessingBatchJournals}
@@ -1594,7 +2470,7 @@ export function AdminDashboardPage() {
                   {isProcessingBatchJournals ? (
                     <>
                       <Loader2 className="size-4 animate-spin mr-2" />
-                      Converting to PDF & Publishing ({batchJournalItems.length})...
+                      Processing ({batchJournalItems.length} journals)...
                     </>
                   ) : (
                     <>
@@ -1650,12 +2526,80 @@ export function AdminDashboardPage() {
                     className="w-full rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-primary-foreground"
                   />
                   <p className="mt-1 text-2xs text-muted-foreground">
-                    Accepts all file formats (DOCX, PDF, TXT, EPUB, etc.) — automatically converted to PDF when stored.
+                    Accepts all file formats (PDF, DOCX, TXT, EPUB) — Page 1 of any PDF is automatically rendered as the cover thumbnail!
                   </p>
                   {editingJournal && !newJournalFile && (
                     <p className="mt-0.5 text-2xs text-muted-foreground">Current file: {editingJournal.file_size || 'on record'}. Leave empty to keep it.</p>
                   )}
                 </div>
+
+                {/* Single Journal Upload Progress Bar & Cancel */}
+                {singleJournalProgress && (
+                  <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-foreground flex items-center gap-2">
+                        {singleJournalProgress.percent < 100 ? (
+                          <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                        )}
+                        <span>{singleJournalProgress.stage}</span>
+                      </span>
+                      <span className="font-mono font-bold text-primary text-sm">{singleJournalProgress.percent}%</span>
+                    </div>
+
+                    <div className="w-full h-2.5 rounded-full bg-muted/60 overflow-hidden border border-border/50 p-0.5">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 shadow-xs ${
+                          singleJournalProgress.percent === 100 ? "bg-emerald-500" : "bg-primary"
+                        }`}
+                        style={{ width: `${Math.max(singleJournalProgress.percent, 3)}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-2xs text-muted-foreground pt-0.5">
+                      <span>
+                        {(singleJournalProgress.loadedBytes / (1024 * 1024)).toFixed(1)} MB / {(singleJournalProgress.totalBytes / (1024 * 1024)).toFixed(1)} MB
+                      </span>
+                      <button
+                        type="button"
+                        onClick={cancelSingleJournalUpload}
+                        className="text-destructive font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="size-3.5" /> Cancel Upload
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isGeneratingJournalThumbnail && (
+                  <div className="flex items-center gap-2.5 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-primary font-medium animate-pulse">
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Extracting Page 1 and generating cover thumbnail...</span>
+                  </div>
+                )}
+
+                {newJournalThumbnailPreview && (
+                  <div className="flex items-center gap-4 rounded-xl border border-border bg-muted/30 p-3">
+                    <div className="h-24 w-16 overflow-hidden rounded-md border border-border bg-white shadow-xs shrink-0">
+                      <img
+                        src={newJournalThumbnailPreview}
+                        alt="Journal cover preview"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-2xs font-semibold text-emerald-600">
+                        <CheckCircle2 className="size-3" /> PDF Cover Generated
+                      </span>
+                      <p className="text-xs font-semibold text-foreground">Auto-Generated Thumbnail Ready</p>
+                      <p className="text-2xs text-muted-foreground">
+                        Page 1 of the document will serve as the publication cover image.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground">Abstract</label>
@@ -1671,10 +2615,7 @@ export function AdminDashboardPage() {
                           <span>Generating Abstract...</span>
                         </>
                       ) : (
-                        <>
-                          <Sparkles className="size-3.5" />
-                          <span>Auto-generate Abstract with AI</span>
-                        </>
+                        <span>Auto-generate Abstract</span>
                       )}
                     </button>
                   </div>
@@ -1703,6 +2644,7 @@ export function AdminDashboardPage() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    <th className="p-4 w-20">Cover</th>
                     <th className="p-4">Title</th>
                     <th className="p-4">Publisher</th>
                     <th className="p-4">Department</th>
@@ -1715,6 +2657,19 @@ export function AdminDashboardPage() {
                     const dept = departments.find(d => d.id === jr.department_id);
                     return (
                       <tr key={jr.id} className="hover:bg-muted/30">
+                        <td className="p-4">
+                          <div className="h-16 w-12 rounded overflow-hidden shadow-2xs border border-border bg-muted">
+                            <BookCoverThumbnail
+                              title={jr.title}
+                              author={jr.publisher}
+                              coverImage={jr.cover_image}
+                              filePath={jr.file_path}
+                              category={jr.category || "Journal"}
+                              className="h-full w-full"
+                              showBadge={false}
+                            />
+                          </div>
+                        </td>
                         <td className="p-4 font-bold text-foreground font-serif">{jr.title}</td>
                         <td className="p-4 text-muted-foreground">{jr.publisher || 'AFIT Press'}</td>
                         <td className="p-4 font-medium text-primary">{dept?.name || 'General'}</td>
@@ -1736,6 +2691,17 @@ export function AdminDashboardPage() {
           </div>
         </div>
       )}
+      {/* Confirmation Dialog for Deletions */}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title={deleteTarget?.title || "Confirm Deletion"}
+        description={deleteTarget?.description || "Are you sure you want to proceed? This action cannot be undone."}
+        confirmLabel="Delete Permanently"
+        cancelLabel="Cancel"
+        isLoading={isDeletingTarget}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </section>
   );
 }

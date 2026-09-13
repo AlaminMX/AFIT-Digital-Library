@@ -17,7 +17,7 @@ export async function checkAdminSession(): Promise<boolean> {
     const data = await res.json();
     return Boolean(data.authenticated);
   } catch (err) {
-    console.error("Session check failed:", err);
+    console.warn("Session check fallback:", err);
     return false;
   }
 }

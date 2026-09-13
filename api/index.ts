@@ -33,7 +33,8 @@ import carouselRoutes from "../server/routes/carousel.js";
 
 const app = express();
 
-app.use(express.json());
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 app.use(cookieParser());
 
 app.use(authRoutes);
@@ -42,6 +43,24 @@ app.use(documentRoutes);
 app.use(publicRoutes);
 app.use(statsRoutes);
 app.use(carouselRoutes);
+
+// Error handler for oversized payloads or multer limits
+app.use((err: unknown, _req: Request, res: Response, next: express.NextFunction) => {
+  const customErr = err as { type?: string; status?: number; name?: string; message?: string } | null;
+  if (customErr?.type === "entity.too.large" || customErr?.status === 413) {
+    res.status(413).json({
+      error: "Payload too large. The uploaded file or data exceeds the server size limit.",
+    });
+    return;
+  }
+  if (customErr?.name === "MulterError") {
+    res.status(413).json({
+      error: `Upload size limit exceeded: ${customErr.message || "File too large"}`,
+    });
+    return;
+  }
+  next(err);
+});
 
 // Anything under /api/* that didn't match a route above — return JSON,
 // not Vercel's default HTML 404 page (which is what was breaking the

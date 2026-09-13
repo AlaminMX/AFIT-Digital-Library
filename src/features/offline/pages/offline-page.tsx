@@ -26,7 +26,7 @@ export function OfflinePage() {
       try {
         setOfflineResources(JSON.parse(stored));
       } catch (e) {
-        console.error("Failed to parse offline resources", e);
+        console.warn("Failed to parse offline resources:", e);
       }
     }
   }, []);

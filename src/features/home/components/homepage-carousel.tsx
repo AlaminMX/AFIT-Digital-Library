@@ -14,12 +14,18 @@ export function HomepageCarousel() {
 
   useEffect(() => {
     let mounted = true;
-    getActiveCarouselSlides().then((data) => {
-      if (mounted) {
-        setSlides(data);
-        setIsLoading(false);
-      }
-    });
+    getActiveCarouselSlides()
+      .then((data) => {
+        if (mounted) {
+          setSlides(data);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setIsLoading(false);
+        }
+      });
     return () => {
       mounted = false;
     };

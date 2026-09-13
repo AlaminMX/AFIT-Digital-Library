@@ -41,6 +41,44 @@ function wrapText(text: string, maxCharsPerLine = 75): string[] {
   return lines;
 }
 
+function sanitizeForWinAnsi(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2014/g, "--")
+    .replace(/\u2013/g, "-")
+    .replace(/\u2026/g, "...")
+    .replace(/\u00A0/g, " ")
+    .replace(/[\u2022\u2023\u25E6\u2043\u2219]/g, "*")
+    .replace(/[^\t\n\r -~]/g, " ");
+}
+
+/**
+ * Fast PDF text extractor using pdfjs-dist legacy build for Node.js
+ */
+export async function extractPdfText(buffer: Buffer, maxPages = 3): Promise<string> {
+  try {
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+    const pagesToRead = Math.min(doc.numPages, maxPages);
+    let fullText = "";
+    for (let i = 1; i <= pagesToRead; i++) {
+      const page = await doc.getPage(i);
+      const textContent = await page.getTextContent();
+      const pageStr = textContent.items
+        .map((item) => ("str" in item ? String((item as { str: string }).str) : ""))
+        .join(" ");
+      fullText += pageStr + "\n";
+      if (fullText.length > 4500) break;
+    }
+    return fullText.trim();
+  } catch (err) {
+    console.warn("PDF text extraction note:", err);
+    return "";
+  }
+}
+
 /**
  * Converts any uploaded document, image, or text file into a standard, clean academic PDF.
  */
@@ -52,11 +90,18 @@ export async function convertFileToPdf(
   const ext = filename.split(".").pop()?.toLowerCase() || "";
   const isPdf = mimetype === "application/pdf" || ext === "pdf" || buffer.slice(0, 5).toString() === "%PDF-";
 
-  // If already PDF, return as is
+  // If already PDF, extract text from the first pages fast and return as is
   if (isPdf) {
+    let extractedText = "";
+    try {
+      extractedText = await extractPdfText(buffer, 3);
+    } catch (err) {
+      console.warn("Failed to parse PDF text:", err);
+    }
+
     return {
       pdfBuffer: buffer,
-      extractedText: `Archived PDF Document: ${filename}`,
+      extractedText: extractedText || `Archived PDF Document: ${filename}`,
     };
   }
 
@@ -109,7 +154,7 @@ export async function convertFileToPdf(
         font: boldFont,
         color: rgb(0.02, 0.18, 0.36),
       });
-      page.drawText(`Institutional Archive Document • ${filename}`, {
+      page.drawText(`Institutional Archive Document • ${filename.slice(0, 40)}`, {
         x: margin,
         y: pageHeight - 48,
         size: 8,
@@ -162,7 +207,8 @@ export async function convertFileToPdf(
   const pageHeight = 841.89;
   const margin = 50;
 
-  const rawParagraphs = extractedText.split(/\r?\n\r?\n|\r?\n/);
+  const sanitizedFull = sanitizeForWinAnsi(extractedText);
+  const rawParagraphs = sanitizedFull.split(/\r?\n\r?\n|\r?\n/);
   const lines: { text: string; isHeading?: boolean; isSpacer?: boolean }[] = [];
 
   for (const para of rawParagraphs) {
@@ -176,6 +222,11 @@ export async function convertFileToPdf(
       lines.push({ text: w });
     }
     lines.push({ text: "", isSpacer: true });
+    // Safety cap at 800 lines (~15-20 pages) for fast response
+    if (lines.length > 800) {
+      lines.push({ text: "[... Document continues in institutional repository archive ...]" });
+      break;
+    }
   }
 
   let currentPage = pdfDoc.addPage([pageWidth, pageHeight]);
@@ -234,23 +285,37 @@ export async function convertFileToPdf(
   y = pageHeight - 70;
 
   // Document Title Header on first page
-  const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-  currentPage.drawText(cleanTitle.toUpperCase(), {
-    x: margin,
-    y,
-    size: 15,
-    font: timesBold,
-    color: rgb(0.05, 0.05, 0.05),
-  });
+  const cleanTitle = sanitizeForWinAnsi(filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ").slice(0, 60));
+  try {
+    currentPage.drawText(cleanTitle.toUpperCase(), {
+      x: margin,
+      y,
+      size: 14,
+      font: timesBold,
+      color: rgb(0.05, 0.05, 0.05),
+    });
+  } catch {
+    currentPage.drawText("ACADEMIC PUBLICATION", {
+      x: margin,
+      y,
+      size: 14,
+      font: timesBold,
+      color: rgb(0.05, 0.05, 0.05),
+    });
+  }
   y -= 22;
 
-  currentPage.drawText(`Archived Resource • Original Source: ${filename}`, {
-    x: margin,
-    y,
-    size: 9,
-    font: helvetica,
-    color: rgb(0.45, 0.45, 0.45),
-  });
+  try {
+    currentPage.drawText(`Archived Resource • Original Source: ${sanitizeForWinAnsi(filename.slice(0, 45))}`, {
+      x: margin,
+      y,
+      size: 8.5,
+      font: helvetica,
+      color: rgb(0.45, 0.45, 0.45),
+    });
+  } catch {
+    // Ignore subtitle error
+  }
   y -= 25;
 
   for (const line of lines) {
@@ -267,13 +332,29 @@ export async function convertFileToPdf(
       continue;
     }
 
-    currentPage.drawText(line.text, {
-      x: margin,
-      y,
-      size: 10,
-      font: timesRoman,
-      color: rgb(0.12, 0.12, 0.12),
-    });
+    try {
+      currentPage.drawText(line.text, {
+        x: margin,
+        y,
+        size: 10,
+        font: timesRoman,
+        color: rgb(0.12, 0.12, 0.12),
+      });
+    } catch {
+      // Fallback with clean ascii
+      try {
+        const cleanAscii = line.text.replace(/[^\x20-\x7E]/g, " ");
+        currentPage.drawText(cleanAscii, {
+          x: margin,
+          y,
+          size: 10,
+          font: helvetica,
+          color: rgb(0.12, 0.12, 0.12),
+        });
+      } catch {
+        // Skip line if un-renderable
+      }
+    }
     y -= 14;
   }
 
@@ -306,6 +387,7 @@ export interface DocumentMetadata {
  */
 export async function generateDocxDocument(meta: DocumentMetadata): Promise<Buffer> {
   const isJournal = meta.type === "journal";
+  const authorOrPub = meta.author || meta.publisher || null;
   const doc = new Document({
     sections: [
       {
@@ -352,13 +434,17 @@ export async function generateDocxDocument(meta: DocumentMetadata): Promise<Buff
           }),
 
           // Metadata block
-          new Paragraph({
-            children: [
-              new TextRun({ text: isJournal ? "Publication: " : "Author: ", bold: true, size: 20 }),
-              new TextRun({ text: meta.author || meta.publisher || "AFIT Academic Faculty", size: 20 }),
-            ],
-            spacing: { after: 100 },
-          }),
+          ...(authorOrPub
+            ? [
+                new Paragraph({
+                  children: [
+                    new TextRun({ text: isJournal ? "Publication: " : "Author: ", bold: true, size: 20 }),
+                    new TextRun({ text: authorOrPub, size: 20 }),
+                  ],
+                  spacing: { after: 100 },
+                }),
+              ]
+            : []),
           new Paragraph({
             children: [
               new TextRun({ text: "Department: ", bold: true, size: 20 }),
@@ -492,28 +578,31 @@ export async function generateDocxDocument(meta: DocumentMetadata): Promise<Buff
  */
 export async function generateAcademicAbstract(params: {
   title: string;
-  author?: string;
-  department?: string;
-  excerpt?: string;
+  author?: string | null;
+  department?: string | null;
+  excerpt?: string | null;
   type?: string;
 }): Promise<string> {
   const { title, author, department, excerpt, type } = params;
   const isJournal = type === "journal";
   const gemini = getGemini();
 
+  const authorTrimmed = author && author.trim().length > 0 && !author.toLowerCase().includes("faculty") ? author.trim() : null;
+
   if (gemini) {
     try {
       const prompt = `You are a distinguished academic archivist and research editor at the Air Force Institute of Technology (AFIT).
 Write a professional, concise academic ${isJournal ? "abstract" : "synopsis"} (approximately 90-140 words) for the following ${isJournal ? "journal research paper" : "academic book"}:
 - Title: "${title}"
-- Author/Publisher: "${author || "AFIT Faculty"}"
-- Department: "${department || "Engineering & Applied Sciences"}"
+${authorTrimmed ? `- Author/Publisher: "${authorTrimmed}"` : "- Author: (Unspecified / Institutional Repository)"}
+${department ? `- Department: "${department}"` : ""}
 ${excerpt ? `- Text sample/notes: "${excerpt.slice(0, 1500)}"` : ""}
 
 Rules:
 1. Write in a formal, scholarly third-person tone.
 2. Highlight the core theoretical methodology, research scope, and practical implications for defense systems or academic curricula.
-3. Output ONLY the abstract text directly without any introductory conversational remarks or quotes.`;
+3. If no author is specified, do NOT invent, assume, or guess any author name.
+4. Output ONLY the abstract text directly without any introductory conversational remarks or quotes.`;
 
       const response = await gemini.models.generateContent({
         model: "gemini-3.8-flash",
@@ -531,7 +620,7 @@ Rules:
 
   // Fallback intelligent academic abstract generator
   const deptClause = department ? `under the academic auspices of the Department of ${department}` : "within the AFIT institutional research archives";
-  const authorClause = author ? `authored by ${author}` : "compiled by AFIT academic faculty";
+  const authorClause = authorTrimmed ? `authored by ${authorTrimmed}` : "cataloged in the institutional research collection";
 
   if (isJournal) {
     return `This peer-reviewed paper examines critical theoretical and empirical paradigms concerning ${title}. Conducted ${deptClause} and ${authorClause}, the study delineates advanced analytical methodologies, operational frameworks, and investigative outcomes relevant to aerospace and defense systems. Comprehensive evaluations substantiate the findings, offering strategic technological insights for researchers and practitioners in institutional aeronautical environments.`;
@@ -539,3 +628,155 @@ Rules:
 
   return `This comprehensive textbook and reference volume addresses foundational principles, advanced methodologies, and practical applications in ${title}. Curated ${deptClause} and ${authorClause}, the treatise serves as an essential instructional foundation for undergraduate and postgraduate scholars. It combines rigorous analytical derivations with case studies, technological standardizations, and exercises tailored to modern aerospace engineering and technological mastery.`;
 }
+
+export interface ExtractedDocumentMetadata {
+  title: string;
+  author: string | null;
+  publisher: string | null;
+  publicationYear: string | null;
+  abstract: string;
+}
+
+/**
+ * Accurately extracts metadata (author, title, publisher, year, abstract) directly from the uploaded document.
+ * If author is missing or not explicitly stated in the document, author is strictly returned as null.
+ */
+export async function extractDocumentMetadata(
+  buffer: Buffer,
+  filename: string,
+  mimetype: string,
+  extractedText: string
+): Promise<ExtractedDocumentMetadata> {
+  const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ").trim();
+  const gemini = getGemini();
+
+  if (gemini) {
+    try {
+      const promptText = `You are an academic document parser for a university digital library.
+Analyze this uploaded academic document (book or journal paper).
+Extract:
+1. "title": The actual title of the book or research paper (or clean title derived from filename if unstated).
+2. "author": The EXACT author(s) name as written in the document (e.g. "Dr. John Doe, Prof. Jane Smith"). If NO author is explicitly written or stated in the document, return null. DO NOT guess, invent, assume, or write placeholder names (never return "AFIT Faculty", "Anonymous", "Staff", or similar assumptions).
+3. "publisher": The publisher name if explicitly stated in the document, otherwise null.
+4. "publicationYear": The 4-digit publication year if found (e.g. "2024"), otherwise null.
+5. "abstract": A concise, formal scholarly academic abstract or synopsis (90-130 words) summarizing the core subject, methodology, and relevance.
+
+Respond ONLY with valid JSON conforming to this schema:
+{
+  "title": string,
+  "author": string | null,
+  "publisher": string | null,
+  "publicationYear": string | null,
+  "abstract": string
+}`;
+
+      const textSample = extractedText ? extractedText.slice(0, 3500) : `Filename: ${filename}`;
+      const contents = [`Document text excerpt from opening pages:\n${textSample}\n\n${promptText}`];
+
+      const geminiCall = gemini.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents,
+        config: {
+          responseMimeType: "application/json",
+        },
+      });
+
+      const timeoutCall = new Promise<null>((_, reject) =>
+        setTimeout(() => reject(new Error("AI document metadata timeout")), 3500)
+      );
+
+      const response = (await Promise.race([geminiCall, timeoutCall])) as { text?: string } | null;
+
+      const responseText = response?.text?.trim();
+      if (responseText) {
+        const parsed = JSON.parse(responseText);
+        const rawAuthor = parsed.author && typeof parsed.author === "string" ? parsed.author.trim() : null;
+        const isInvalidAuthor =
+          !rawAuthor ||
+          rawAuthor.toLowerCase().includes("faculty") ||
+          rawAuthor.toLowerCase().includes("unknown") ||
+          rawAuthor.toLowerCase().includes("anonymous") ||
+          rawAuthor.toLowerCase().includes("afit");
+
+        const parsedAuthor = isInvalidAuthor ? null : rawAuthor;
+
+        return {
+          title: parsed.title?.trim() || cleanTitle,
+          author: parsedAuthor,
+          publisher: parsed.publisher && typeof parsed.publisher === "string" ? parsed.publisher.trim() : null,
+          publicationYear:
+            parsed.publicationYear && typeof parsed.publicationYear === "string"
+              ? parsed.publicationYear.trim()
+              : null,
+          abstract:
+            parsed.abstract?.trim() ||
+            (await generateAcademicAbstract({ title: cleanTitle, author: parsedAuthor, excerpt: extractedText })),
+        };
+      }
+    } catch (err) {
+      console.warn("AI metadata extraction skipped/timed out, using fast heuristic parser:", err);
+    }
+  }
+
+  // Enhanced heuristic extraction fallback (runs in < 5ms)
+  let detectedAuthor: string | null = null;
+  let detectedYear: string | null = null;
+  let detectedPublisher: string | null = null;
+
+  if (extractedText) {
+    const textHead = extractedText.slice(0, 3000);
+
+    // 1. Author detection patterns
+    const authorPatterns = [
+      /(?:Offered and Curated by|Curated by|Authored by|Written by|By)\s*(?:the\s+)?([A-Z][a-zA-Z\s.,&'-]+?)(?:\r?\n|–|—|\.|$)/i,
+      /(?:Author|Authors|Editor|Editors):\s*([A-Z][a-zA-Z\s.,&'-]+?)(?:\r?\n|$)/i,
+      /([A-Z][a-z]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-z]+),\s*(?:ASCCC|Chair|PhD|Professor|Prof\.|Dr\.|Dean|Director)/,
+    ];
+
+    for (const pat of authorPatterns) {
+      const match = textHead.match(pat);
+      if (match && match[1]) {
+        const candidate = match[1].trim();
+        const candidateLower = candidate.toLowerCase();
+        if (
+          !candidateLower.includes("faculty") &&
+          !candidateLower.includes("unknown") &&
+          !candidateLower.includes("afit") &&
+          !candidateLower.includes("table of contents") &&
+          candidate.length >= 3 &&
+          candidate.length <= 80
+        ) {
+          detectedAuthor = candidate;
+          break;
+        }
+      }
+    }
+
+    // 2. Year detection
+    const yearMatch = textHead.match(/\b(19\d\d|20\d\d)\b/);
+    if (yearMatch) {
+      detectedYear = yearMatch[1];
+    }
+
+    // 3. Publisher detection
+    const pubMatch = textHead.match(/(?:Published by|Publisher|Press|Academic Senate):\s*([A-Z][a-zA-Z\s.,'-]+?)(?:\r?\n|$)/i);
+    if (pubMatch && pubMatch[1]) {
+      detectedPublisher = pubMatch[1].trim();
+    }
+  }
+
+  const abstract = await generateAcademicAbstract({
+    title: cleanTitle,
+    author: detectedAuthor,
+    excerpt: extractedText,
+  });
+
+  return {
+    title: cleanTitle,
+    author: detectedAuthor,
+    publisher: detectedPublisher,
+    publicationYear: detectedYear,
+    abstract,
+  };
+}
+

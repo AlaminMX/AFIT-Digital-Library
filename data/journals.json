@@ -1,0 +1,40 @@
+[
+  {
+    "id": "j1000000-0000-4000-8000-000000000001",
+    "department_id": "d1000000-0000-4000-8000-000000000001",
+    "title": "AFIT Journal of Artificial Intelligence & Autonomous Systems",
+    "description": "Peer-reviewed biannual journal featuring cutting-edge research in UAV autonomy, neural controllers, and cognitive decision support.",
+    "cover_image": "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=80",
+    "publisher": "AFIT Research Directorate",
+    "issn": "2756-9901",
+    "volume": "Vol. 5",
+    "issue": "Issue 2",
+    "publication_date": "2025-06-15",
+    "category": "Research Journal",
+    "file_path": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+    "file_size": "2.9 MB",
+    "status": "published",
+    "uploaded_by": "Admin Librarian",
+    "created_at": "2026-09-01T00:00:00.000Z",
+    "updated_at": "2026-09-01T00:00:00.000Z"
+  },
+  {
+    "id": "j1000000-0000-4000-8000-000000000002",
+    "department_id": "d1000000-0000-4000-8000-000000000011",
+    "title": "Nigerian Journal of Cybersecurity & National Security Informatics",
+    "description": "Scholarly articles on cryptographic protocols, tactical communications encryption, and critical national infrastructure protection.",
+    "cover_image": "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=800&q=80",
+    "publisher": "AFIT Cybersecurity Center",
+    "issn": "2811-0423",
+    "volume": "Vol. 3",
+    "issue": "Issue 1",
+    "publication_date": "2025-03-10",
+    "category": "Cybersecurity",
+    "file_path": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+    "file_size": "3.4 MB",
+    "status": "published",
+    "uploaded_by": "Admin Librarian",
+    "created_at": "2026-09-01T00:00:00.000Z",
+    "updated_at": "2026-09-01T00:00:00.000Z"
+  }
+]

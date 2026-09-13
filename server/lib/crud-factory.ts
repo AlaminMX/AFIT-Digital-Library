@@ -21,6 +21,8 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
 
   // List all
   router.get(`/api/admin/${resourcePath}`, requireAdminAuth, async (_req: Request, res: Response) => {
+    const localData = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
+
     if (supabaseAdmin) {
       try {
         const { data, error } = await supabaseAdmin
@@ -28,8 +30,22 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
           .select("*")
           .order(orderColumn, { ascending });
 
-        if (!error && data && data.length > 0) {
-          res.json({ [resourcePath]: data });
+        if (!error && data) {
+          // Merge Supabase with local records so locally saved/updated items are always included
+          const localMap = new Map(localData.map((item) => [String(item.id), item]));
+          for (const item of data) {
+            localMap.set(String(item.id), item);
+          }
+          const merged = Array.from(localMap.values());
+          merged.sort((a, b) => {
+            const valA = a[orderColumn];
+            const valB = b[orderColumn];
+            if (valA === valB) return 0;
+            if (valA === undefined || valA === null) return ascending ? 1 : -1;
+            if (valB === undefined || valB === null) return ascending ? -1 : 1;
+            return ascending ? (valA > valB ? 1 : -1) : (valA < valB ? 1 : -1);
+          });
+          res.json({ [resourcePath]: merged });
           return;
         }
       } catch (err) {
@@ -37,7 +53,6 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
       }
     }
 
-    const localData = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
     localData.sort((a, b) => {
       const valA = a[orderColumn];
       const valB = b[orderColumn];
@@ -54,13 +69,15 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
   router.post(`/api/admin/${resourcePath}`, requireAdminAuth, async (req: Request, res: Response) => {
     const body = req.body || {};
 
-    // Auto-resolve optional titles and authors according to institutional standards
+    // Auto-resolve optional titles and sanitize empty authors to null
     if (resourcePath === "books") {
       if (!body.title || String(body.title).trim() === "") {
         body.title = body.suggested_title || body.original_name?.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ") || "Untitled Academic Monograph";
       }
       if (!body.author || String(body.author).trim() === "") {
-        body.author = "AFIT Faculty";
+        body.author = null;
+      } else {
+        body.author = String(body.author).trim();
       }
     } else if (resourcePath === "journals") {
       if (!body.title || String(body.title).trim() === "") {

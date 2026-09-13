@@ -1,12 +1,12 @@
 import {
   ArrowLeft,
+  BookOpen,
   Newspaper,
   Search,
   FileText,
   Download,
   Calendar,
   FileCode,
-  Eye,
   Bookmark,
   X,
   Maximize2,
@@ -19,6 +19,7 @@ import { getJournalsByDepartment, type Journal } from "@/lib/supabase/queries/li
 import { Button, buttonVariants } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
 import { AcademicLoader } from "@/shared/components/academic-loader";
+import { BookCoverThumbnail } from "@/shared/ui/book-cover-thumbnail";
 
 export function DepartmentJournalsPage() {
   const { slug = "" } = useParams();
@@ -44,7 +45,7 @@ export function DepartmentJournalsPage() {
         const parsed = JSON.parse(offline);
         setSavedIds(parsed.map((p: { id: string }) => p.id));
       } catch (e) {
-        console.error(e);
+        console.warn("Could not parse offline resources:", e);
       }
     }
   }, [slug]);
@@ -126,72 +127,110 @@ export function DepartmentJournalsPage() {
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filteredJournals.map((journal) => (
-            <div key={journal.id} className="flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-sm hover:border-sky-400 hover:shadow-xl hover:shadow-sky-500/10 transition-all">
-              <div>
-                {journal.cover_image && (
-                  <div className="mb-4 h-48 w-full overflow-hidden rounded-xl bg-muted">
-                    <img src={journal.cover_image} alt="" className="h-full w-full object-cover" />
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-primary bg-primary/10 px-2.5 py-1 rounded">
+            <div
+              key={journal.id}
+              className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs hover:shadow-md hover:border-border/90 transition-all duration-200"
+            >
+              {/* 1. Dedicated Cover Presentation Showcase */}
+              <div className="relative w-full h-64 bg-muted/30 p-5 flex items-center justify-center border-b border-border/60 overflow-hidden">
+                <div className="absolute inset-0 bg-radial from-primary/5 via-transparent to-transparent pointer-events-none" />
+
+                {/* Physical Journal Elevation */}
+                <div className="relative h-full aspect-3/4 max-h-56 rounded-md shadow-md border border-border/50 overflow-hidden transition-transform duration-300 group-hover:scale-102 group-hover:shadow-lg bg-card">
+                  <BookCoverThumbnail
+                    title={journal.title}
+                    author={journal.publisher || undefined}
+                    coverImage={journal.cover_image}
+                    filePath={journal.file_path}
+                    category={journal.category || "Journal"}
+                    aspectRatio="none"
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+
+                {/* Top Badges */}
+                <div className="absolute top-3 left-3">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold uppercase tracking-wider bg-background/95 text-foreground border border-border/70 shadow-2xs">
                     {journal.volume || 'Vol. 1'} {journal.issue ? `• ${journal.issue}` : ''}
                   </span>
-                  {journal.publication_date && (
-                    <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Calendar aria-hidden="true" className="size-3.5" /> {journal.publication_date}
-                    </span>
-                  )}
                 </div>
-                <h2 className="text-xl font-bold font-serif text-foreground line-clamp-2">{journal.title}</h2>
-                <p className="mt-1 text-xs text-muted-foreground font-medium">Publisher: {journal.publisher || 'AFIT Press'}</p>
-                {journal.description && (
-                  <p className="mt-3 text-sm text-muted-foreground line-clamp-3 leading-relaxed">
-                    {journal.description}
-                  </p>
+                {journal.publication_date && (
+                  <div className="absolute top-3 right-3">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-medium bg-background/95 text-muted-foreground border border-border/70 shadow-2xs">
+                      <Calendar aria-hidden="true" className="size-3 text-muted-foreground/80" /> {journal.publication_date}
+                    </span>
+                  </div>
                 )}
               </div>
 
-              <div className="mt-6 pt-4 border-t border-border flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5">
-                  <a
-                    href={`/api/documents/download?type=journal&id=${journal.id}&format=pdf`}
-                    download
-                    className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-8 px-2.5 text-xs gap-1 hover:border-red-500/50 hover:bg-red-500/10")}
-                    title="Download PDF Document"
-                  >
-                    <Download aria-hidden="true" className="size-3 text-red-600" /> PDF
-                  </a>
-                  <a
-                    href={`/api/documents/download?type=journal&id=${journal.id}&format=docx`}
-                    download
-                    className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-8 px-2.5 text-xs gap-1 hover:border-blue-500/50 hover:bg-blue-500/10")}
-                    title="Download Word (.DOCX) Document"
-                  >
-                    <Download aria-hidden="true" className="size-3 text-blue-600" /> DOCX
-                  </a>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => toggleSaveOffline(journal)}
-                    className={cn("h-8 px-2 text-xs gap-1", savedIds.includes(journal.id) && "text-primary font-semibold")}
-                    title={savedIds.includes(journal.id) ? "Saved Offline" : "Save Offline"}
-                  >
-                    <Bookmark aria-hidden="true" className="size-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="h-8 px-3 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer"
-                    onClick={() => {
-                      setSelectedJournal(journal);
-                      setPreviewTab("both");
-                    }}
-                    title="Quick View & PDF Preview"
-                  >
-                    <Eye aria-hidden="true" className="size-3.5" /> Quick View
-                  </Button>
+              {/* 2. Clear Structured Metadata & Typography */}
+              <div className="p-4.5 sm:p-5 flex flex-col flex-1">
+                <h2 className="font-serif font-bold text-base sm:text-lg text-foreground line-clamp-2 leading-snug group-hover:text-primary transition-colors">
+                  {journal.title}
+                </h2>
+
+                {journal.publisher ? (
+                  <p className="mt-1.5 text-xs text-muted-foreground font-medium flex items-center gap-1.5">
+                    <span className="text-muted-foreground/70">Publisher:</span> {journal.publisher}
+                  </p>
+                ) : null}
+
+                {journal.description ? (
+                  <p className="mt-2 text-xs text-muted-foreground/90 line-clamp-2 leading-relaxed">
+                    {journal.description}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-xs text-muted-foreground/50 italic">
+                    No research abstract available.
+                  </p>
+                )}
+
+                {/* 3. Action Toolbar */}
+                <div className="mt-4 pt-3.5 border-t border-border/60 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <a
+                      href={`/api/documents/download?type=journal&id=${journal.id}&format=pdf`}
+                      download
+                      className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-md text-2xs font-semibold uppercase tracking-wider bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-500/20 border border-red-500/20 transition-colors cursor-pointer"
+                      title="Download PDF Document"
+                    >
+                      <Download aria-hidden="true" className="size-3" /> PDF
+                    </a>
+                    <a
+                      href={`/api/documents/download?type=journal&id=${journal.id}&format=docx`}
+                      download
+                      className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-md text-2xs font-semibold uppercase tracking-wider bg-blue-500/10 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 transition-colors cursor-pointer"
+                      title="Download Word (.DOCX) Document"
+                    >
+                      <Download aria-hidden="true" className="size-3" /> DOCX
+                    </a>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => toggleSaveOffline(journal)}
+                      className={cn(
+                        "h-7.5 px-2.5 text-xs gap-1 border-border/80 text-muted-foreground hover:text-foreground cursor-pointer",
+                        savedIds.includes(journal.id) && "bg-primary/10 text-primary border-primary/40 font-semibold"
+                      )}
+                      title={savedIds.includes(journal.id) ? "Saved Offline" : "Save Offline"}
+                    >
+                      <Bookmark aria-hidden="true" className={cn("size-3.5", savedIds.includes(journal.id) && "fill-current text-primary")} />
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-7.5 px-3 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs cursor-pointer"
+                      onClick={() => {
+                        setSelectedJournal(journal);
+                        setPreviewTab("both");
+                      }}
+                      title="Read and Preview Document"
+                    >
+                      <BookOpen aria-hidden="true" className="size-3.5" /> Read
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -201,33 +240,46 @@ export function DepartmentJournalsPage() {
 
       {/* QUICK VIEW & PDF PREVIEW MODAL */}
       {selectedJournal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-6 overflow-hidden">
-          <div className="relative w-full max-w-5xl rounded-2xl bg-card border border-border shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-3 sm:p-6 overflow-hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedJournal(null);
+          }}
+        >
+          <div className="relative w-full max-w-5xl rounded-2xl bg-card border border-border shadow-xl overflow-hidden flex flex-col max-h-[92vh]">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-border px-5 py-3.5 bg-muted/40">
+            <div className="flex items-center justify-between border-b border-border/80 px-5 py-4 bg-muted/30">
               <div className="min-w-0 pr-4">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 text-2xs font-bold uppercase tracking-wider text-sky-600 bg-sky-500/10 px-2 py-0.5 rounded">
-                    <Eye aria-hidden="true" className="size-3" /> Quick View
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="inline-flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-muted-foreground bg-muted px-2.5 py-0.5 rounded-md border border-border/80">
+                    <BookOpen aria-hidden="true" className="size-3 text-primary" />
+                    <span>Journal Publication</span>
                   </span>
-                  <span className="text-2xs font-bold uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded">
-                    Journal Publication
+                  <span className="text-2xs font-semibold text-muted-foreground">
+                    Quick View
                   </span>
                 </div>
-                <h2 className="text-base sm:text-lg font-bold font-serif text-foreground truncate mt-0.5">
+                <h2 className="text-lg sm:text-xl font-bold font-serif text-foreground truncate tracking-tight">
                   {selectedJournal.title}
                 </h2>
+                {selectedJournal.publisher && (
+                  <p className="text-xs text-muted-foreground font-medium truncate mt-0.5">
+                    {selectedJournal.publisher}
+                  </p>
+                )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 shrink-0">
                 {/* View Mode Controls */}
-                <div className="hidden sm:inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-2xs">
+                <div className="hidden sm:inline-flex items-center rounded-lg border border-border/80 bg-muted/50 p-1 text-xs">
                   <button
                     type="button"
                     onClick={() => setPreviewTab("both")}
                     className={cn(
-                      "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
-                      previewTab === "both" ? "bg-primary text-primary-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      "px-3 py-1 rounded-md font-medium text-2xs transition-colors cursor-pointer",
+                      previewTab === "both"
+                        ? "bg-background text-foreground font-semibold shadow-2xs border border-border/60"
+                        : "text-muted-foreground hover:text-foreground"
                     )}
                   >
                     Split View
@@ -236,8 +288,10 @@ export function DepartmentJournalsPage() {
                     type="button"
                     onClick={() => setPreviewTab("preview")}
                     className={cn(
-                      "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
-                      previewTab === "preview" ? "bg-primary text-primary-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      "px-3 py-1 rounded-md font-medium text-2xs transition-colors cursor-pointer",
+                      previewTab === "preview"
+                        ? "bg-background text-foreground font-semibold shadow-2xs border border-border/60"
+                        : "text-muted-foreground hover:text-foreground"
                     )}
                   >
                     PDF Only
@@ -246,11 +300,13 @@ export function DepartmentJournalsPage() {
                     type="button"
                     onClick={() => setPreviewTab("metadata")}
                     className={cn(
-                      "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
-                      previewTab === "metadata" ? "bg-primary text-primary-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      "px-3 py-1 rounded-md font-medium text-2xs transition-colors cursor-pointer",
+                      previewTab === "metadata"
+                        ? "bg-background text-foreground font-semibold shadow-2xs border border-border/60"
+                        : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    Metadata
+                    Details
                   </button>
                 </div>
 
@@ -258,17 +314,20 @@ export function DepartmentJournalsPage() {
                   href={`/api/documents/download?type=journal&id=${selectedJournal.id}&format=pdf&inline=true`}
                   target="_blank"
                   rel="noreferrer"
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-8 px-2.5 text-xs gap-1")}
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "h-8 px-2.5 text-xs gap-1.5 border-border/80 text-muted-foreground hover:text-foreground"
+                  )}
                   title="Open PDF in new tab"
                 >
                   <Maximize2 aria-hidden="true" className="size-3.5" />
-                  <span className="hidden sm:inline">New Tab</span>
+                  <span className="hidden sm:inline text-xs">New Tab</span>
                 </a>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setSelectedJournal(null)}
-                  className="h-8 w-8 p-0 rounded-lg cursor-pointer"
+                  className="h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
                   title="Close Quick View"
                 >
                   <X aria-hidden="true" className="size-4" />
@@ -277,68 +336,122 @@ export function DepartmentJournalsPage() {
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-              <div className={cn(
-                "gap-6",
-                previewTab === "both" ? "grid lg:grid-cols-12" : "block"
-              )}>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-card">
+              <div
+                className={cn(
+                  "gap-6",
+                  previewTab === "both" ? "grid lg:grid-cols-12" : "block"
+                )}
+              >
                 {/* METADATA COLUMN */}
                 {(previewTab === "both" || previewTab === "metadata") && (
-                  <div className={cn("space-y-4", previewTab === "both" ? "lg:col-span-5" : "max-w-2xl mx-auto")}>
-                    <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
-                      {selectedJournal.cover_image && (
-                        <div className="h-44 w-full overflow-hidden rounded-lg bg-muted shadow-2xs mb-3">
-                          <img src={selectedJournal.cover_image} alt="" className="h-full w-full object-cover" />
+                  <div
+                    className={cn(
+                      "space-y-4",
+                      previewTab === "both" ? "lg:col-span-5" : "max-w-2xl mx-auto"
+                    )}
+                  >
+                    <div className="rounded-xl border border-border/80 bg-muted/20 p-5 space-y-4 shadow-2xs">
+                      {/* Properly Proportioned Cover */}
+                      <div className="w-full flex justify-center py-2 bg-background/50 rounded-lg border border-border/60">
+                        <div className="h-52 aspect-3/4 rounded-md overflow-hidden shadow-md border border-border/80 bg-card">
+                          <BookCoverThumbnail
+                            title={selectedJournal.title}
+                            author={selectedJournal.publisher}
+                            coverImage={selectedJournal.cover_image}
+                            filePath={selectedJournal.file_path}
+                            category={selectedJournal.category || "Journal"}
+                            aspectRatio="none"
+                            className="h-full w-full object-cover"
+                          />
                         </div>
-                      )}
+                      </div>
+
+                      {/* Publication Details */}
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Publication Details</h3>
-                        <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                        <h3 className="text-2xs font-bold uppercase tracking-wider text-muted-foreground pb-2 border-b border-border/60">
+                          Publication Details
+                        </h3>
+                        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
                           <div>
-                            <dt className="text-muted-foreground font-medium">Publisher</dt>
-                            <dd className="font-semibold text-foreground truncate">{selectedJournal.publisher || 'AFIT Research'}</dd>
+                            <dt className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Publisher
+                            </dt>
+                            <dd className="font-medium text-foreground truncate mt-0.5">
+                              {selectedJournal.publisher || "AFIT Research"}
+                            </dd>
                           </div>
                           <div>
-                            <dt className="text-muted-foreground font-medium">ISSN</dt>
-                            <dd className="font-semibold text-foreground truncate">{selectedJournal.issn || 'N/A'}</dd>
+                            <dt className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              ISSN
+                            </dt>
+                            <dd className="font-medium text-foreground truncate mt-0.5">
+                              {selectedJournal.issn || "N/A"}
+                            </dd>
                           </div>
                           <div>
-                            <dt className="text-muted-foreground font-medium">Volume</dt>
-                            <dd className="font-semibold text-foreground">{selectedJournal.volume || 'N/A'}</dd>
+                            <dt className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Volume
+                            </dt>
+                            <dd className="font-medium text-foreground mt-0.5">
+                              {selectedJournal.volume || "N/A"}
+                            </dd>
                           </div>
                           <div>
-                            <dt className="text-muted-foreground font-medium">Issue Number</dt>
-                            <dd className="font-semibold text-foreground">{selectedJournal.issue || 'N/A'}</dd>
+                            <dt className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Issue Number
+                            </dt>
+                            <dd className="font-medium text-foreground mt-0.5">
+                              {selectedJournal.issue || "N/A"}
+                            </dd>
                           </div>
                           <div>
-                            <dt className="text-muted-foreground font-medium">Publication Date</dt>
-                            <dd className="font-semibold text-foreground">{selectedJournal.publication_date || 'N/A'}</dd>
+                            <dt className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Publication Date
+                            </dt>
+                            <dd className="font-medium text-foreground mt-0.5">
+                              {selectedJournal.publication_date || "N/A"}
+                            </dd>
                           </div>
                           <div>
-                            <dt className="text-muted-foreground font-medium">Review Status</dt>
-                            <dd className="font-semibold text-emerald-600">Peer-Reviewed</dd>
+                            <dt className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Review Status
+                            </dt>
+                            <dd className="mt-0.5">
+                              <span className="inline-flex items-center gap-1 text-2xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                                Peer-Reviewed
+                              </span>
+                            </dd>
                           </div>
                         </dl>
                       </div>
 
+                      {/* Abstract / Overview */}
                       {selectedJournal.description && (
-                        <div className="pt-3 border-t border-border">
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">Abstract & Overview</h4>
-                          <p className="text-xs leading-relaxed text-foreground max-h-36 overflow-y-auto">
+                        <div className="pt-3 border-t border-border/60">
+                          <h4 className="text-2xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
+                            Abstract & Overview
+                          </h4>
+                          <p className="text-xs leading-relaxed text-foreground/90 max-h-36 overflow-y-auto pr-1">
                             {selectedJournal.description}
                           </p>
                         </div>
                       )}
                     </div>
 
-                    {/* Download & Offline Actions */}
-                    <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-3">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-primary">Download File Formats</h4>
+                    {/* Download Formats & Save Actions */}
+                    <div className="rounded-xl border border-border/80 bg-card p-4 space-y-3 shadow-2xs">
+                      <h4 className="text-2xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Document Actions
+                      </h4>
                       <div className="grid grid-cols-2 gap-2">
                         <a
                           href={`/api/documents/download?type=journal&id=${selectedJournal.id}&format=pdf`}
                           download
-                          className={cn(buttonVariants({ variant: "default", size: "sm" }), "justify-center gap-1.5 h-9 text-xs font-semibold shadow-xs")}
+                          className={cn(
+                            buttonVariants({ variant: "default", size: "sm" }),
+                            "justify-center gap-1.5 h-8.5 text-xs font-semibold shadow-xs"
+                          )}
                         >
                           <FileText aria-hidden="true" className="size-3.5" />
                           <span>PDF Format</span>
@@ -346,9 +459,12 @@ export function DepartmentJournalsPage() {
                         <a
                           href={`/api/documents/download?type=journal&id=${selectedJournal.id}&format=docx`}
                           download
-                          className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "justify-center gap-1.5 h-9 text-xs font-semibold border border-border hover:border-blue-500/50 hover:bg-blue-500/10")}
+                          className={cn(
+                            buttonVariants({ variant: "outline", size: "sm" }),
+                            "justify-center gap-1.5 h-8.5 text-xs font-semibold border-border/80 hover:bg-muted"
+                          )}
                         >
-                          <FileCode aria-hidden="true" className="size-3.5 text-blue-600" />
+                          <FileCode aria-hidden="true" className="size-3.5 text-blue-600 dark:text-blue-400" />
                           <span>Word (.DOCX)</span>
                         </a>
                       </div>
@@ -357,10 +473,22 @@ export function DepartmentJournalsPage() {
                         variant="outline"
                         size="sm"
                         onClick={() => toggleSaveOffline(selectedJournal)}
-                        className="w-full gap-1.5 text-xs h-8 cursor-pointer"
+                        className="w-full gap-1.5 text-xs h-8.5 border-border/80 hover:bg-muted cursor-pointer font-medium"
                       >
-                        <Bookmark aria-hidden="true" className="size-3.5 text-primary" />
-                        <span>{savedIds.includes(selectedJournal.id) ? "Saved to Offline Library" : "Save for Offline Access"}</span>
+                        <Bookmark
+                          aria-hidden="true"
+                          className={cn(
+                            "size-3.5",
+                            savedIds.includes(selectedJournal.id)
+                              ? "fill-primary text-primary"
+                              : "text-muted-foreground"
+                          )}
+                        />
+                        <span>
+                          {savedIds.includes(selectedJournal.id)
+                            ? "Saved in Offline Library"
+                            : "Save for Offline Access"}
+                        </span>
                       </Button>
                     </div>
                   </div>
@@ -368,20 +496,27 @@ export function DepartmentJournalsPage() {
 
                 {/* PDF PREVIEW COLUMN */}
                 {(previewTab === "both" || previewTab === "preview") && (
-                  <div className={cn("flex flex-col", previewTab === "both" ? "lg:col-span-7" : "w-full")}>
-                    <div className="flex items-center justify-between mb-2 text-xs font-medium text-muted-foreground">
-                      <span className="flex items-center gap-1.5 text-foreground font-semibold">
-                        <FileText aria-hidden="true" className="size-3.5 text-red-500" />
-                        Direct Document Preview (PDF)
+                  <div
+                    className={cn(
+                      "flex flex-col",
+                      previewTab === "both" ? "lg:col-span-7" : "w-full"
+                    )}
+                  >
+                    <div className="flex items-center justify-between mb-2.5 text-xs font-medium text-muted-foreground">
+                      <span className="flex items-center gap-1.5 text-foreground font-semibold text-xs">
+                        <FileText aria-hidden="true" className="size-3.5 text-primary" />
+                        Embedded PDF Reader
                       </span>
-                      <span className="text-2xs text-muted-foreground">Embedded Reader</span>
+                      <span className="text-2xs text-muted-foreground">
+                        Interactive Document Viewer
+                      </span>
                     </div>
 
-                    <div className="relative rounded-xl border border-border overflow-hidden bg-muted/40 shadow-inner flex-1 min-h-[460px] sm:min-h-[560px]">
+                    <div className="relative rounded-xl border border-border/80 overflow-hidden bg-slate-100 dark:bg-slate-900 shadow-inner flex-1 min-h-[480px] sm:min-h-[580px]">
                       <iframe
                         src={`/api/documents/download?type=journal&id=${selectedJournal.id}&format=pdf&inline=true#toolbar=1&navpanes=0`}
                         title={`${selectedJournal.title} PDF Document Preview`}
-                        className="w-full h-full min-h-[460px] sm:min-h-[560px] border-0 bg-card"
+                        className="w-full h-full min-h-[480px] sm:min-h-[580px] border-0 bg-background"
                       />
                     </div>
                   </div>

@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   BookOpen,
-  Bookmark,
   Share2,
   Library,
   Newspaper,
@@ -80,6 +79,7 @@ export function DepartmentPage() {
         </Link>
       </div>
 
+      {/* Department Header Showcase */}
       <div className="relative overflow-hidden rounded-2xl border border-border bg-card shadow-sm mb-12">
         {department.background_image_url && (
           <div
@@ -97,10 +97,14 @@ export function DepartmentPage() {
               <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-foreground font-serif sm:text-4xl">{department.name}</h1>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={() => alert("Bookmark feature coming soon")}>
-                <Bookmark aria-hidden="true" className="size-3.5" /> Save
-              </Button>
-              <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={() => alert("Link copied to clipboard")}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  navigator.clipboard?.writeText(window.location.href);
+                }}
+              >
                 <Share2 aria-hidden="true" className="size-3.5" /> Share
               </Button>
             </div>
