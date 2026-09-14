@@ -45,7 +45,9 @@ export function getAdminSecret(): string {
   if (secret && secret.trim() !== "") {
     return secret.trim();
   }
-  return "afit2026";
+  throw new Error(
+    "ADMIN_PASSWORD environment variable must be set — there is no hardcoded default admin password."
+  );
 }
 
 export async function requireAdminAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
