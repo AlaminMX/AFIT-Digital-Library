@@ -37,6 +37,7 @@ import {
   updateAdminJournal,
   deleteAdminJournal,
   uploadLibraryDocument,
+  uploadLibraryDocuments,
   generateAdminAbstract,
   uploadAdminImage,
   fetchAdminStats,
@@ -730,80 +731,66 @@ export function AdminDashboardPage() {
     batchBookAbortRef.current = controller;
 
     const totalBytes = batchBookItems.reduce((sum, item) => sum + item.file.size, 0);
-    let cumulativeLoadedBytes = 0;
-    let successfulCount = 0;
-    const errors: string[] = [];
 
     setBatchBookProgress({
       percent: 0,
       loadedBytes: 0,
       totalBytes,
-      phase: `Preparing ${batchBookItems.length} documents for upload...`,
+      phase: `Preparing ${batchBookItems.length} documents for batch upload...`,
       completedCount: 0,
       totalCount: batchBookItems.length,
     });
 
     try {
-      for (let i = 0; i < batchBookItems.length; i++) {
+      const uploadedDocs = await uploadLibraryDocuments(
+        batchBookItems.map((item) => item.file),
+        {
+          signal: controller.signal,
+          onProgress: (info) => {
+            setBatchBookProgress({
+              percent: info.percent,
+              loadedBytes: info.loadedBytes,
+              totalBytes: info.totalBytes,
+              phase: info.percent >= 98
+                ? "Standardizing PDFs and extracting metadata..."
+                : `Uploading batch documents (${info.percent}%)...`,
+              completedCount: 0,
+              totalCount: batchBookItems.length,
+            });
+          },
+        }
+      );
+
+      let successfulCount = 0;
+      const errors: string[] = [];
+
+      for (let i = 0; i < uploadedDocs.length; i++) {
         if (controller.signal.aborted) {
           throw new DOMException("Bulk upload canceled by user.", "AbortError");
         }
 
-        const currentItem = batchBookItems[i];
-        const fileSize = currentItem.file.size;
+        const doc = uploadedDocs[i];
+        const itemInfo = batchBookItems[i];
 
-        // Mark this item as uploading
         setBatchBookItems((prev) =>
           prev.map((it, idx) => (idx === i ? { ...it, status: "uploading" as const } : it))
         );
 
-        setBatchBookProgress({
-          percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 0,
-          loadedBytes: cumulativeLoadedBytes,
-          totalBytes,
-          phase: `Uploading document ${i + 1} of ${batchBookItems.length}: "${currentItem.title.slice(0, 28)}..."`,
-          completedCount: successfulCount,
-          totalCount: batchBookItems.length,
-        });
-
         try {
-          // 1. Upload individual document file (completely avoids 413 Payload Too Large)
-          const doc = await uploadLibraryDocument(currentItem.file, {
-            signal: controller.signal,
-            onProgress: (info) => {
-              const currentTotalLoaded = cumulativeLoadedBytes + (info.loadedBytes || 0);
-              const pct = totalBytes > 0
-                ? Math.min(Math.round((currentTotalLoaded / totalBytes) * 100), 98)
-                : Math.round(((i + (info.percent / 100)) / batchBookItems.length) * 100);
-
-              setBatchBookProgress({
-                percent: pct,
-                loadedBytes: currentTotalLoaded,
-                totalBytes,
-                phase: info.percent >= 98
-                  ? `Standardizing PDF & extracting metadata for "${currentItem.title.slice(0, 24)}..."`
-                  : `Uploading document ${i + 1} of ${batchBookItems.length} (${info.percent}%)...`,
-                completedCount: successfulCount,
-                totalCount: batchBookItems.length,
-              });
-            },
-          });
-
-          // 2. Generate cover thumbnail if PDF
           let batchCoverUrl: string | null = null;
-          if (currentItem.file && (currentItem.file.type === "application/pdf" || currentItem.file.name.toLowerCase().endsWith(".pdf"))) {
+          if (itemInfo.file && (itemInfo.file.type === "application/pdf" || itemInfo.file.name.toLowerCase().endsWith(".pdf"))) {
             try {
-              const thumb = await generatePdfThumbnailFromFile(currentItem.file, 600);
-              batchCoverUrl = await uploadGeneratedPdfThumbnail(thumb.file);
+              const thumb = await generatePdfThumbnailFromFile(itemInfo.file, 600);
+              const uploadedCover = await uploadGeneratedPdfThumbnail(thumb.file);
+              if (uploadedCover) batchCoverUrl = uploadedCover;
             } catch (err) {
               console.warn("Could not generate batch PDF thumbnail:", err);
             }
           }
 
-          // 3. Create book record in database
-          const title = currentItem.title.trim() || doc.suggested_title || currentItem.file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-          const author = currentItem.author.trim() || doc.suggested_author || null;
-          const abstract = currentItem.abstract.trim() || doc.abstract || "Academic research publication archived in the AFIT Institutional Repository.";
+          const title = itemInfo.title.trim() || doc.suggested_title || doc.original_name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+          const author = itemInfo.author.trim() || doc.suggested_author || null;
+          const abstract = itemInfo.abstract.trim() || doc.abstract || "Academic research publication archived in the AFIT Institutional Repository.";
 
           await createAdminBook({
             department_id: targetDeptId,
@@ -823,29 +810,12 @@ export function AdminDashboardPage() {
           });
 
           successfulCount++;
-          cumulativeLoadedBytes += fileSize;
-
-          // Mark this item as done
           setBatchBookItems((prev) =>
             prev.map((it, idx) => (idx === i ? { ...it, status: "done" as const } : it))
           );
-
-          setBatchBookProgress({
-            percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 100,
-            loadedBytes: cumulativeLoadedBytes,
-            totalBytes,
-            phase: `Published ${successfulCount} of ${batchBookItems.length}: "${title.slice(0, 26)}..."`,
-            completedCount: successfulCount,
-            totalCount: batchBookItems.length,
-          });
         } catch (itemErr: unknown) {
-          if ((itemErr as { name?: string })?.name === "AbortError") {
-            throw itemErr;
-          }
-          const msg = itemErr instanceof Error ? itemErr.message : "Upload failed";
-          errors.push(`"${currentItem.file.name}": ${msg}`);
-          cumulativeLoadedBytes += fileSize;
-
+          const msg = itemErr instanceof Error ? itemErr.message : "Creation failed";
+          errors.push(`"${itemInfo.file.name}": ${msg}`);
           setBatchBookItems((prev) =>
             prev.map((it, idx) => (idx === i ? { ...it, status: "error" as const, errorMessage: msg } : it))
           );
@@ -1254,70 +1224,56 @@ export function AdminDashboardPage() {
     batchJournalAbortRef.current = controller;
 
     const totalBytes = batchJournalItems.reduce((sum, item) => sum + item.file.size, 0);
-    let cumulativeLoadedBytes = 0;
-    let successfulCount = 0;
-    const errors: string[] = [];
 
     setBatchJournalProgress({
       percent: 0,
       loadedBytes: 0,
       totalBytes,
-      phase: `Preparing ${batchJournalItems.length} journal files for upload...`,
+      phase: `Preparing ${batchJournalItems.length} journal files for batch upload...`,
       completedCount: 0,
       totalCount: batchJournalItems.length,
     });
 
     try {
-      for (let i = 0; i < batchJournalItems.length; i++) {
+      const uploadedDocs = await uploadLibraryDocuments(
+        batchJournalItems.map((item) => item.file),
+        {
+          signal: controller.signal,
+          onProgress: (info) => {
+            setBatchJournalProgress({
+              percent: info.percent,
+              loadedBytes: info.loadedBytes,
+              totalBytes: info.totalBytes,
+              phase: info.percent >= 98
+                ? "Standardizing journal PDFs and extracting metadata..."
+                : `Uploading batch journals (${info.percent}%)...`,
+              completedCount: 0,
+              totalCount: batchJournalItems.length,
+            });
+          },
+        }
+      );
+
+      let successfulCount = 0;
+      const errors: string[] = [];
+
+      for (let i = 0; i < uploadedDocs.length; i++) {
         if (controller.signal.aborted) {
           throw new DOMException("Bulk upload canceled by user.", "AbortError");
         }
 
-        const currentItem = batchJournalItems[i];
-        const fileSize = currentItem.file.size;
+        const doc = uploadedDocs[i];
+        const itemInfo = batchJournalItems[i];
 
-        // Mark this item as uploading
         setBatchJournalItems((prev) =>
           prev.map((it, idx) => (idx === i ? { ...it, status: "uploading" as const } : it))
         );
 
-        setBatchJournalProgress({
-          percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 0,
-          loadedBytes: cumulativeLoadedBytes,
-          totalBytes,
-          phase: `Uploading journal ${i + 1} of ${batchJournalItems.length}: "${currentItem.title.slice(0, 28)}..."`,
-          completedCount: successfulCount,
-          totalCount: batchJournalItems.length,
-        });
-
         try {
-          // 1. Upload individual document file (completely avoids 413 Payload Too Large)
-          const doc = await uploadLibraryDocument(currentItem.file, {
-            signal: controller.signal,
-            onProgress: (info) => {
-              const currentTotalLoaded = cumulativeLoadedBytes + (info.loadedBytes || 0);
-              const pct = totalBytes > 0
-                ? Math.min(Math.round((currentTotalLoaded / totalBytes) * 100), 98)
-                : Math.round(((i + (info.percent / 100)) / batchJournalItems.length) * 100);
-
-              setBatchJournalProgress({
-                percent: pct,
-                loadedBytes: currentTotalLoaded,
-                totalBytes,
-                phase: info.percent >= 98
-                  ? `Standardizing PDF & extracting metadata for "${currentItem.title.slice(0, 24)}..."`
-                  : `Uploading journal ${i + 1} of ${batchJournalItems.length} (${info.percent}%)...`,
-                completedCount: successfulCount,
-                totalCount: batchJournalItems.length,
-              });
-            },
-          });
-
-          // 2. Extract genuine cover page thumbnail from PDF
           let batchCoverUrl: string | null = null;
-          if (currentItem.file && (currentItem.file.type === "application/pdf" || currentItem.file.name.toLowerCase().endsWith(".pdf"))) {
+          if (itemInfo.file && (itemInfo.file.type === "application/pdf" || itemInfo.file.name.toLowerCase().endsWith(".pdf"))) {
             try {
-              const thumb = await generatePdfThumbnailFromFile(currentItem.file, 600);
+              const thumb = await generatePdfThumbnailFromFile(itemInfo.file, 600);
               const uploadedCover = await uploadGeneratedPdfThumbnail(thumb.file);
               if (uploadedCover) batchCoverUrl = uploadedCover;
             } catch (err) {
@@ -1325,9 +1281,8 @@ export function AdminDashboardPage() {
             }
           }
 
-          // 3. Create journal record in database
-          const title = currentItem.title.trim() || doc.suggested_title || currentItem.file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-          const abstract = currentItem.abstract.trim() || doc.abstract || "Peer-reviewed research paper cataloged in AFIT Periodicals.";
+          const title = itemInfo.title.trim() || doc.suggested_title || doc.original_name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+          const abstract = itemInfo.abstract.trim() || doc.abstract || "Peer-reviewed research paper cataloged in AFIT Periodicals.";
 
           await createAdminJournal({
             department_id: targetDeptId,
@@ -1336,7 +1291,7 @@ export function AdminDashboardPage() {
             file_path: doc.url,
             file_size: doc.file_size,
             cover_image: batchCoverUrl || null,
-            publisher: currentItem.publisher.trim() || doc.suggested_publisher || 'AFIT Research',
+            publisher: itemInfo.publisher.trim() || doc.suggested_publisher || 'AFIT Research',
             issn: '2800-1111',
             volume: 'Vol. 6',
             issue: 'Issue 1',
@@ -1347,29 +1302,12 @@ export function AdminDashboardPage() {
           });
 
           successfulCount++;
-          cumulativeLoadedBytes += fileSize;
-
-          // Mark this item as done
           setBatchJournalItems((prev) =>
             prev.map((it, idx) => (idx === i ? { ...it, status: "done" as const } : it))
           );
-
-          setBatchJournalProgress({
-            percent: totalBytes > 0 ? Math.round((cumulativeLoadedBytes / totalBytes) * 100) : 100,
-            loadedBytes: cumulativeLoadedBytes,
-            totalBytes,
-            phase: `Published ${successfulCount} of ${batchJournalItems.length}: "${title.slice(0, 26)}..."`,
-            completedCount: successfulCount,
-            totalCount: batchJournalItems.length,
-          });
         } catch (itemErr: unknown) {
-          if ((itemErr as { name?: string })?.name === "AbortError") {
-            throw itemErr;
-          }
-          const msg = itemErr instanceof Error ? itemErr.message : "Upload failed";
-          errors.push(`"${currentItem.file.name}": ${msg}`);
-          cumulativeLoadedBytes += fileSize;
-
+          const msg = itemErr instanceof Error ? itemErr.message : "Creation failed";
+          errors.push(`"${itemInfo.file.name}": ${msg}`);
           setBatchJournalItems((prev) =>
             prev.map((it, idx) => (idx === i ? { ...it, status: "error" as const, errorMessage: msg } : it))
           );
@@ -1387,7 +1325,7 @@ export function AdminDashboardPage() {
         setActionError(`Bulk upload failed: ${errors.join("; ")}`);
       }
     } catch (err: unknown) {
-      if ((err as { name?: string })?.name === "AbortError") {
+      if ((err as { name?: string })?.name === "AbortError" || controller.signal.aborted) {
         setActionError("Bulk journal upload canceled by administrator.");
       } else {
         setActionError(err instanceof Error ? err.message : "Failed to process batch journals.");

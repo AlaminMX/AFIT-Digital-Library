@@ -134,7 +134,22 @@ export function DepartmentBooksPage() {
                 className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs hover:shadow-md hover:border-border/90 transition-all duration-200"
               >
                 {/* 1. Dedicated Cover Presentation Showcase */}
-                <div className="relative w-full h-64 bg-muted/30 p-5 flex items-center justify-center border-b border-border/60 overflow-hidden">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setSelectedBook(book);
+                    setPreviewTab("both");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      setSelectedBook(book);
+                      setPreviewTab("both");
+                    }
+                  }}
+                  className="relative w-full h-64 bg-muted/30 p-5 flex items-center justify-center border-b border-border/60 overflow-hidden cursor-pointer group/img"
+                  title="Click to open Quick View"
+                >
                   <div className="absolute inset-0 bg-radial from-primary/5 via-transparent to-transparent pointer-events-none" />
 
                   {/* Physical Book Cover Elevation */}
@@ -167,7 +182,22 @@ export function DepartmentBooksPage() {
 
                 {/* 2. Clear Structured Metadata & Typography */}
                 <div className="p-4.5 sm:p-5 flex flex-col flex-1">
-                  <h2 className="font-serif font-bold text-base sm:text-lg text-foreground line-clamp-2 leading-snug group-hover:text-primary transition-colors">
+                  <h2
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      setSelectedBook(book);
+                      setPreviewTab("both");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        setSelectedBook(book);
+                        setPreviewTab("both");
+                      }
+                    }}
+                    className="font-serif font-bold text-base sm:text-lg text-foreground line-clamp-2 leading-snug hover:text-primary transition-colors cursor-pointer"
+                    title="Click to open Quick View"
+                  >
                     {book.title}
                   </h2>
 
@@ -250,9 +280,9 @@ export function DepartmentBooksPage() {
             if (e.target === e.currentTarget) setSelectedBook(null);
           }}
         >
-          <div className="relative w-full max-w-5xl rounded-2xl bg-card border border-border shadow-xl overflow-hidden flex flex-col max-h-[92vh]">
+          <div className="relative w-full max-w-5xl rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-border/80 px-5 py-4 bg-muted/30">
+            <div className="flex items-center justify-between border-b border-slate-300 px-6 py-4 bg-slate-100">
               <div className="min-w-0 pr-4">
                 <div className="flex items-center gap-2 mb-1">
                   <span className="inline-flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-muted-foreground bg-muted px-2.5 py-0.5 rounded-md border border-border/80">
@@ -327,20 +357,19 @@ export function DepartmentBooksPage() {
                   <Maximize2 aria-hidden="true" className="size-3.5" />
                   <span className="hidden sm:inline text-xs">New Tab</span>
                 </a>
-                <Button
-                  variant="ghost"
-                  size="sm"
+                <button
+                  type="button"
                   onClick={() => setSelectedBook(null)}
-                  className="h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                  className="h-9 w-9 p-0 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 border border-slate-400 flex items-center justify-center cursor-pointer shadow-xs transition-colors"
                   title="Close Quick View"
                 >
-                  <X aria-hidden="true" className="size-4" />
-                </Button>
+                  <X aria-hidden="true" className="size-5" />
+                </button>
               </div>
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-card">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-white text-slate-900">
               <div
                 className={cn(
                   "gap-6",

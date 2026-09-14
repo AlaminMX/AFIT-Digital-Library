@@ -227,3 +227,65 @@ export async function getJournalsByDepartment(departmentId: string, forceFresh =
   cachedJournalsByDept.set(departmentId, fallback);
   return fallback;
 }
+
+export async function getAllBooks(): Promise<Book[]> {
+  try {
+    const res = await fetch(`/api/books`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.books && Array.isArray(data.books)) {
+        return data.books;
+      }
+    }
+  } catch {
+    // continue
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("books")
+      .select("*")
+      .eq("status", "published")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      return data as Book[];
+    }
+  } catch {
+    // continue
+  }
+
+  return MOCK_BOOKS;
+}
+
+export async function getAllJournals(): Promise<Journal[]> {
+  try {
+    const res = await fetch(`/api/journals`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.journals && Array.isArray(data.journals)) {
+        return data.journals;
+      }
+    }
+  } catch {
+    // continue
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("journals")
+      .select("*")
+      .eq("status", "published")
+      .order("created_at", { ascending: false });
+
+    if (!error && data) {
+      return data as Journal[];
+    }
+  } catch {
+    // continue
+  }
+
+  return MOCK_JOURNALS;
+}
