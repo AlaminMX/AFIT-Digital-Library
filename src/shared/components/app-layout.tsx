@@ -1,16 +1,21 @@
 import { useState, useEffect } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Shield, Wifi, WifiOff } from "lucide-react";
+import { Link, Outlet, useLocation } from "react-router-dom";
+import { Shield, Sun, Moon } from "lucide-react";
 
 import afitCrest from "@/assets/afit-logo.png";
-import { cn } from "@/shared/lib/utils";
 import { ScrollToTop } from "@/shared/components/scroll-to-top";
 
 export function AppLayout() {
   const location = useLocation();
-  const navigate = useNavigate();
-  const isOfflineMode = location.pathname.startsWith("/offline");
   const [isNavigating, setIsNavigating] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    return localStorage.getItem("afit_dark_mode") === "true" || document.documentElement.classList.contains("dark");
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDarkMode);
+    localStorage.setItem("afit_dark_mode", String(isDarkMode));
+  }, [isDarkMode]);
 
   // Trigger a brief top-loading progress indicator on route transitions
   useEffect(() => {
@@ -42,45 +47,26 @@ export function AppLayout() {
             </span>
           </Link>
           <div className="flex items-center gap-3">
-            {/* Online / Offline Mode Toggle */}
-            <div
-              className="inline-flex items-center rounded-xl border border-border bg-muted/60 p-1 text-xs shadow-2xs"
-              role="group"
-              aria-label="Library connectivity toggle"
+            {/* Dark Mode Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsDarkMode(!isDarkMode)}
+              className="flex items-center gap-1.5 rounded-xl border border-border bg-muted/60 px-3 py-2 text-xs font-bold text-foreground shadow-2xs hover:bg-muted transition-colors cursor-pointer"
+              aria-label="Toggle dark mode"
+              title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  if (isOfflineMode) navigate("/");
-                }}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer",
-                  !isOfflineMode
-                    ? "bg-card text-emerald-600 shadow-xs border border-emerald-500/20"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-                aria-pressed={!isOfflineMode}
-              >
-                <Wifi aria-hidden="true" className={cn("size-3.5", !isOfflineMode && "text-emerald-500")} />
-                <span>Online</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isOfflineMode) navigate("/offline");
-                }}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all cursor-pointer",
-                  isOfflineMode
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-                aria-pressed={isOfflineMode}
-              >
-                <WifiOff aria-hidden="true" className="size-3.5" />
-                <span>Offline</span>
-              </button>
-            </div>
+              {isDarkMode ? (
+                <>
+                  <Sun aria-hidden="true" className="size-4 text-amber-400" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon aria-hidden="true" className="size-4 text-slate-700 dark:text-slate-300" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       </header>

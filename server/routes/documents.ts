@@ -6,7 +6,7 @@ import crypto from "crypto";
 import { supabaseAdmin } from "../lib/supabase.js";
 import { requireAdminAuth } from "../lib/auth.js";
 import { DATA_DIR, DOCS_UPLOADS_DIR } from "../lib/storage.js";
-import { convertFileToPdf, generateDocxDocument, generateAcademicAbstract, extractDocumentMetadata } from "../document-service.js";
+import { convertFileToPdf, generateDocxDocument, generateAcademicAbstract, extractDocumentMetadata, extractPdfText } from "../document-service.js";
 
 const router = express.Router();
 
@@ -309,8 +309,39 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
 
     const safeTitle = String(item.title || "document").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
 
-    // Format DOCX
+    // Format DOCX (Direct conversion of actual main PDF content)
     if (format === "docx") {
+      let pdfBuffer: Buffer | null = null;
+      const filePath = item.file_path;
+      if (filePath && typeof filePath === "string" && filePath.startsWith("/uploads/")) {
+        const localDiskPath = path.join(process.cwd(), "public", filePath);
+        if (fs.existsSync(localDiskPath)) {
+          try {
+            pdfBuffer = fs.readFileSync(localDiskPath);
+          } catch (e) {
+            console.warn("Failed to read local PDF for docx:", e);
+          }
+        }
+      } else if (filePath && typeof filePath === "string" && filePath.startsWith("http")) {
+        try {
+          const fetchRes = await fetch(filePath);
+          if (fetchRes.ok) {
+            pdfBuffer = Buffer.from(await fetchRes.arrayBuffer());
+          }
+        } catch (e) {
+          console.warn("Failed to fetch remote PDF for docx conversion:", e);
+        }
+      }
+
+      let extractedFullText = "";
+      if (pdfBuffer) {
+        try {
+          extractedFullText = await extractPdfText(pdfBuffer, 50);
+        } catch (err) {
+          console.warn("Full PDF text extraction for docx failed:", err);
+        }
+      }
+
       const docxBuffer = await generateDocxDocument({
         title: item.title,
         author: item.author,
@@ -323,6 +354,7 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
         volume: item.volume,
         issue: item.issue,
         type: type,
+        textContent: extractedFullText || item.description,
       });
 
       res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");

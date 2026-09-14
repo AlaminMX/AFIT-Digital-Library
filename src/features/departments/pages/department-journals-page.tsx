@@ -4,12 +4,13 @@ import {
   Newspaper,
   Search,
   FileText,
-  Download,
   Calendar,
   FileCode,
   Bookmark,
   X,
   Maximize2,
+  Maximize,
+  Minimize2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -28,7 +29,42 @@ export function DepartmentJournalsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedJournal, setSelectedJournal] = useState<Journal | null>(null);
   const [previewTab, setPreviewTab] = useState<"both" | "preview" | "metadata">("both");
+  const [isQuickViewFullScreen, setIsQuickViewFullScreen] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
+
+  const handleDownloadClick = (id: string, format: "pdf" | "docx") => {
+    const key = `${id}-${format}`;
+    setDownloadingFormat(key);
+    setTimeout(() => {
+      setDownloadingFormat(null);
+    }, 3000);
+  };
+
+  useEffect(() => {
+    if (!selectedJournal || !journals) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedJournal(null);
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        const matching = journals.filter(j => j.title.toLowerCase().includes(searchQuery.toLowerCase().trim()));
+        const idx = matching.findIndex(j => j.id === selectedJournal.id);
+        if (idx !== -1 && matching.length > 1) {
+          const nextIdx = (idx + 1) % matching.length;
+          setSelectedJournal(matching[nextIdx]);
+        }
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        const matching = journals.filter(j => j.title.toLowerCase().includes(searchQuery.toLowerCase().trim()));
+        const idx = matching.findIndex(j => j.id === selectedJournal.id);
+        if (idx !== -1 && matching.length > 1) {
+          const prevIdx = (idx - 1 + matching.length) % matching.length;
+          setSelectedJournal(matching[prevIdx]);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedJournal, journals, searchQuery]);
 
   useEffect(() => {
     getDepartmentBySlug(slug).then(async (dept) => {
@@ -126,32 +162,19 @@ export function DepartmentJournalsPage() {
         </div>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredJournals.map((journal) => (
-            <div
-              key={journal.id}
-              className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs hover:shadow-md hover:border-border/90 transition-all duration-200"
-            >
-              {/* 1. Dedicated Cover Presentation Showcase */}
+          {filteredJournals.map((journal) => {
+            const isSaved = savedIds.includes(journal.id);
+            return (
               <div
-                role="button"
-                tabIndex={0}
+                key={journal.id}
+                className="group relative flex flex-col justify-end overflow-hidden rounded-2xl border border-border/80 shadow-md hover:shadow-xl transition-all duration-300 h-[380px] sm:h-[420px] bg-slate-950 cursor-pointer"
                 onClick={() => {
                   setSelectedJournal(journal);
                   setPreviewTab("both");
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    setSelectedJournal(journal);
-                    setPreviewTab("both");
-                  }
-                }}
-                className="relative w-full h-64 bg-muted/30 p-5 flex items-center justify-center border-b border-border/60 overflow-hidden cursor-pointer group/img"
-                title="Click to open Quick View"
               >
-                <div className="absolute inset-0 bg-radial from-primary/5 via-transparent to-transparent pointer-events-none" />
-
-                {/* Physical Journal Elevation */}
-                <div className="relative h-full aspect-3/4 max-h-56 rounded-md shadow-md border border-border/50 overflow-hidden transition-transform duration-300 group-hover:scale-102 group-hover:shadow-lg bg-card">
+                {/* Full Tile Thumbnail Background */}
+                <div className="absolute inset-0 w-full h-full">
                   <BookCoverThumbnail
                     title={journal.title}
                     author={journal.publisher || undefined}
@@ -159,112 +182,96 @@ export function DepartmentJournalsPage() {
                     filePath={journal.file_path}
                     category={journal.category || "Journal"}
                     aspectRatio="none"
-                    className="h-full w-full object-cover"
+                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
                   />
                 </div>
 
-                {/* Top Badges */}
-                <div className="absolute top-3 left-3">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold uppercase tracking-wider bg-background/95 text-foreground border border-border/70 shadow-2xs">
-                    {journal.volume || 'Vol. 1'} {journal.issue ? `• ${journal.issue}` : ''}
-                  </span>
-                </div>
+                {/* Rich Gradient Overlay for Text Readability */}
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/20 pointer-events-none" />
+
+                {/* Top Date Badge */}
                 {journal.publication_date && (
-                  <div className="absolute top-3 right-3">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-medium bg-background/95 text-muted-foreground border border-border/70 shadow-2xs">
-                      <Calendar aria-hidden="true" className="size-3 text-muted-foreground/80" /> {journal.publication_date}
+                  <div className="absolute top-4 right-4 z-10">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-semibold bg-slate-950/80 backdrop-blur-md text-white border border-white/20 shadow-sm">
+                      <Calendar aria-hidden="true" className="size-3 text-sky-400" /> {journal.publication_date}
                     </span>
                   </div>
                 )}
-              </div>
 
-              {/* 2. Clear Structured Metadata & Typography */}
-              <div className="p-4.5 sm:p-5 flex flex-col flex-1">
-                <h2
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    setSelectedJournal(journal);
-                    setPreviewTab("both");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      setSelectedJournal(journal);
-                      setPreviewTab("both");
-                    }
-                  }}
-                  className="font-serif font-bold text-base sm:text-lg text-foreground line-clamp-2 leading-snug hover:text-primary transition-colors cursor-pointer"
-                  title="Click to open Quick View"
-                >
-                  {journal.title}
-                </h2>
+                {/* Bottom Content Overlay */}
+                <div className="relative z-10 p-5 sm:p-6 flex flex-col justify-end text-white">
+                  <h2 className="font-serif font-bold text-lg sm:text-xl line-clamp-2 leading-snug text-white group-hover:text-sky-300 transition-colors">
+                    {journal.title}
+                  </h2>
 
-                {journal.publisher ? (
-                  <p className="mt-1.5 text-xs text-muted-foreground font-medium flex items-center gap-1.5">
-                    <span className="text-muted-foreground/70">Publisher:</span> {journal.publisher}
-                  </p>
-                ) : null}
+                  {journal.publisher && (
+                    <p className="mt-1.5 text-xs text-slate-300 font-medium flex items-center gap-1.5">
+                      <User aria-hidden="true" className="size-3.5 shrink-0 text-sky-400" />
+                      <span className="line-clamp-1">{journal.publisher}</span>
+                    </p>
+                  )}
 
-                {journal.description ? (
-                  <p className="mt-2 text-xs text-muted-foreground/90 line-clamp-2 leading-relaxed">
-                    {journal.description}
-                  </p>
-                ) : (
-                  <p className="mt-2 text-xs text-muted-foreground/50 italic">
-                    No research abstract available.
-                  </p>
-                )}
+                  {journal.description ? (
+                    <p className="mt-2 text-xs text-slate-300/90 line-clamp-2 leading-relaxed">
+                      {journal.description}
+                    </p>
+                  ) : null}
 
-                {/* 3. Action Toolbar */}
-                <div className="mt-4 pt-3.5 border-t border-border/60 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <a
-                      href={`/api/documents/download?type=journal&id=${journal.id}&format=pdf`}
-                      download
-                      className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-md text-2xs font-semibold uppercase tracking-wider bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-500/20 border border-red-500/20 transition-colors cursor-pointer"
-                      title="Download PDF Document"
-                    >
-                      <Download aria-hidden="true" className="size-3" /> PDF
-                    </a>
-                    <a
-                      href={`/api/documents/download?type=journal&id=${journal.id}&format=docx`}
-                      download
-                      className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-md text-2xs font-semibold uppercase tracking-wider bg-blue-500/10 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 transition-colors cursor-pointer"
-                      title="Download Word (.DOCX) Document"
-                    >
-                      <Download aria-hidden="true" className="size-3" /> DOCX
-                    </a>
-                  </div>
+                  {/* Action Toolbar */}
+                  <div className="mt-4 pt-3 border-t border-white/20 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <a
+                        href={`/api/documents/download?type=journal&id=${journal.id}&format=pdf`}
+                        download
+                        onClick={() => handleDownloadClick(journal.id, "pdf")}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-2xs font-semibold uppercase tracking-wider bg-red-600 text-white hover:bg-red-500 shadow-sm transition-colors cursor-pointer"
+                        title="Download PDF"
+                      >
+                        <FileText aria-hidden="true" className="size-3.5" />
+                        <span>{downloadingFormat === `${journal.id}-pdf` ? "PDF..." : "PDF"}</span>
+                      </a>
+                      <a
+                        href={`/api/documents/download?type=journal&id=${journal.id}&format=docx`}
+                        download
+                        onClick={() => handleDownloadClick(journal.id, "docx")}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-2xs font-semibold uppercase tracking-wider bg-blue-600 text-white hover:bg-blue-500 shadow-sm transition-colors cursor-pointer"
+                        title="Download Word (.DOCX)"
+                      >
+                        <FileCode aria-hidden="true" className="size-3.5" />
+                        <span>{downloadingFormat === `${journal.id}-docx` ? "Word..." : "Word"}</span>
+                      </a>
+                    </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => toggleSaveOffline(journal)}
-                      className={cn(
-                        "h-7.5 px-2.5 text-xs gap-1 border-border/80 text-muted-foreground hover:text-foreground cursor-pointer",
-                        savedIds.includes(journal.id) && "bg-primary/10 text-primary border-primary/40 font-semibold"
-                      )}
-                      title={savedIds.includes(journal.id) ? "Saved Offline" : "Save Offline"}
-                    >
-                      <Bookmark aria-hidden="true" className={cn("size-3.5", savedIds.includes(journal.id) && "fill-current text-primary")} />
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="h-7.5 px-3 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs cursor-pointer"
-                      onClick={() => {
-                        setSelectedJournal(journal);
-                        setPreviewTab("both");
-                      }}
-                      title="Read and Preview Document"
-                    >
-                      <BookOpen aria-hidden="true" className="size-3.5" /> Read
-                    </Button>
+                    <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => toggleSaveOffline(journal)}
+                        className={cn(
+                          "h-8 px-2.5 text-xs gap-1 border-white/20 bg-slate-900/60 backdrop-blur-md text-white hover:bg-slate-800 cursor-pointer",
+                          isSaved && "bg-sky-500/20 text-sky-300 border-sky-400/40 font-semibold"
+                        )}
+                        title={isSaved ? "Saved Offline" : "Save Offline"}
+                      >
+                        <Bookmark aria-hidden="true" className={cn("size-3.5", isSaved && "fill-current text-sky-400")} />
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="h-8 px-3.5 text-xs font-semibold gap-1.5 bg-white text-slate-900 hover:bg-slate-100 shadow-sm cursor-pointer"
+                        onClick={() => {
+                          setSelectedJournal(journal);
+                          setPreviewTab("both");
+                        }}
+                        title="Read and Preview Document"
+                      >
+                        <BookOpen aria-hidden="true" className="size-3.5 text-primary" /> Read
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -276,16 +283,15 @@ export function DepartmentJournalsPage() {
             if (e.target === e.currentTarget) setSelectedJournal(null);
           }}
         >
-          <div className="relative w-full max-w-5xl rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+          <div className={cn(
+            "relative w-full rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col transition-all duration-300",
+            isQuickViewFullScreen ? "max-w-none w-screen h-screen rounded-none m-0 max-h-none" : "max-w-5xl max-h-[92vh]"
+          )}>
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-300 px-6 py-4 bg-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-300 dark:border-slate-800 px-6 py-4 bg-slate-100 dark:bg-slate-950">
               <div className="min-w-0 pr-4">
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="inline-flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-muted-foreground bg-muted px-2.5 py-0.5 rounded-md border border-border/80">
-                    <BookOpen aria-hidden="true" className="size-3 text-primary" />
-                    <span>Journal Publication</span>
-                  </span>
-                  <span className="text-2xs font-semibold text-muted-foreground">
+                  <span className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider">
                     Quick View
                   </span>
                 </div>
@@ -340,6 +346,26 @@ export function DepartmentJournalsPage() {
                   </button>
                 </div>
 
+                {/* Expand / Fullscreen Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setIsQuickViewFullScreen(!isQuickViewFullScreen)}
+                  className="h-8 px-2.5 rounded-lg border border-border/80 bg-muted/50 text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-xs cursor-pointer transition-colors"
+                  title={isQuickViewFullScreen ? "Exit Fullscreen" : "Expand Fullscreen"}
+                >
+                  {isQuickViewFullScreen ? (
+                    <>
+                      <Minimize2 aria-hidden="true" className="size-3.5" />
+                      <span className="hidden sm:inline">Exit Full</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize aria-hidden="true" className="size-3.5" />
+                      <span className="hidden sm:inline">Expand</span>
+                    </>
+                  )}
+                </button>
+
                 <a
                   href={`/api/documents/download?type=journal&id=${selectedJournal.id}&format=pdf&inline=true`}
                   target="_blank"
@@ -356,7 +382,7 @@ export function DepartmentJournalsPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedJournal(null)}
-                  className="h-9 w-9 p-0 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 border border-slate-400 flex items-center justify-center cursor-pointer shadow-xs transition-colors"
+                  className="h-9 w-9 p-0 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-400 dark:border-slate-700 flex items-center justify-center cursor-pointer shadow-xs transition-colors"
                   title="Close Quick View"
                 >
                   <X aria-hidden="true" className="size-5" />
@@ -365,7 +391,7 @@ export function DepartmentJournalsPage() {
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-white text-slate-900">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-card dark:bg-slate-900 text-foreground">
               <div
                 className={cn(
                   "gap-6",
@@ -473,28 +499,36 @@ export function DepartmentJournalsPage() {
                       <h4 className="text-2xs font-bold uppercase tracking-wider text-muted-foreground">
                         Document Actions
                       </h4>
+                      {downloadingFormat && downloadingFormat.startsWith(selectedJournal.id) && (
+                        <div className="bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 rounded-lg text-2xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2 animate-pulse">
+                          <div className="size-3 rounded-full border-2 border-emerald-600 border-t-transparent animate-spin shrink-0" />
+                          <span>Download starting... Preparing your file.</span>
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 gap-2">
                         <a
                           href={`/api/documents/download?type=journal&id=${selectedJournal.id}&format=pdf`}
                           download
+                          onClick={() => handleDownloadClick(selectedJournal.id, "pdf")}
                           className={cn(
                             buttonVariants({ variant: "default", size: "sm" }),
                             "justify-center gap-1.5 h-8.5 text-xs font-semibold shadow-xs"
                           )}
                         >
                           <FileText aria-hidden="true" className="size-3.5" />
-                          <span>PDF Format</span>
+                          <span>{downloadingFormat === `${selectedJournal.id}-pdf` ? "Starting PDF..." : "PDF Format"}</span>
                         </a>
                         <a
                           href={`/api/documents/download?type=journal&id=${selectedJournal.id}&format=docx`}
                           download
+                          onClick={() => handleDownloadClick(selectedJournal.id, "docx")}
                           className={cn(
                             buttonVariants({ variant: "outline", size: "sm" }),
                             "justify-center gap-1.5 h-8.5 text-xs font-semibold border-border/80 hover:bg-muted"
                           )}
                         >
                           <FileCode aria-hidden="true" className="size-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Word (.DOCX)</span>
+                          <span>{downloadingFormat === `${selectedJournal.id}-docx` ? "Converting Word..." : "Word (.DOCX)"}</span>
                         </a>
                       </div>
 
