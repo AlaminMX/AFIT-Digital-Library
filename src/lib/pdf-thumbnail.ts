@@ -172,13 +172,14 @@ export async function generatePdfThumbnailFromArrayBuffer(
   targetWidth = 600,
   filename = "cover.jpg"
 ): Promise<PdfThumbnailResult> {
-  const standardFontDataUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/standard_fonts/`;
-  const cMapUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/cmaps/`;
+  const standardFontDataUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
+  const cMapUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(arrayBuffer),
     standardFontDataUrl,
     cMapUrl,
     cMapPacked: true,
+    disableFontFace: true,
   });
 
   const pdf = await loadingTask.promise;
@@ -257,13 +258,14 @@ export async function generatePdfThumbnailFromUrl(
   }
 
   const renderFromUrl = async (url: string) => {
-    const standardFontDataUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/standard_fonts/`;
-    const cMapUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/cmaps/`;
+    const standardFontDataUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
+    const cMapUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
     const loadingTask = pdfjsLib.getDocument({
       url,
       standardFontDataUrl,
       cMapUrl,
       cMapPacked: true,
+      disableFontFace: true,
     });
     const pdf = await loadingTask.promise;
     const page = await pdf.getPage(1);

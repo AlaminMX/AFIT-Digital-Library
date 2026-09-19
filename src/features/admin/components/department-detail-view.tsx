@@ -301,6 +301,7 @@ export function DepartmentDetailView({
         setBookDesc(docMeta.abstract);
       }
       setBookProgress({ percent: 100, stage: "File ready" });
+      flashSuccess("Document uploaded successfully!");
     } catch (err: unknown) {
       flashError((err as Error).message || "Failed to upload document file.");
     } finally {
@@ -482,6 +483,7 @@ export function DepartmentDetailView({
         setJournalDesc(docMeta.abstract);
       }
       setJournalProgress({ percent: 100, stage: "File ready" });
+      flashSuccess("Document uploaded successfully!");
     } catch (err: unknown) {
       flashError((err as Error).message || "Failed to upload journal document.");
     } finally {
@@ -655,7 +657,7 @@ export function DepartmentDetailView({
       }
 
       await onRefresh();
-      flashSuccess(`Successfully uploaded and cataloged ${successCount} ${targetType === "book" ? "book(s)" : "journal(s)"} with cover page & metadata!`);
+      flashSuccess(`Document uploaded successfully! Cataloged ${successCount} ${targetType === "book" ? "book(s)" : "journal(s)"} with cover page & metadata.`);
     } catch (err: unknown) {
       flashError((err as Error).message || "Failed to process upload.");
     } finally {

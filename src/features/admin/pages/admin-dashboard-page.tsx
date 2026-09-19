@@ -580,6 +580,7 @@ export function AdminDashboardPage() {
         totalBytes: file.size,
         stage: "Document upload & processing complete!",
       });
+      flashSuccess("Document uploaded successfully!");
 
       if (docMeta.suggested_title && !newBookTitle.trim()) {
         setNewBookTitle(docMeta.suggested_title);
@@ -952,7 +953,7 @@ export function AdminDashboardPage() {
     if (controller.signal.aborted) {
       setActionError("Batch upload canceled by administrator.");
     } else if (errors.length === 0 && successfulCount > 0) {
-      flashSuccess(`Successfully published all ${successfulCount} books with PDF cover pages!`);
+      flashSuccess(`Document uploaded successfully! Published all ${successfulCount} books with PDF cover pages.`);
       closeBatchBookModal();
     } else if (successfulCount > 0) {
       flashSuccess(`Published ${successfulCount} books. ${errors.length} file(s) encountered issues: ${errors.join("; ")}`);
@@ -1102,6 +1103,7 @@ export function AdminDashboardPage() {
         totalBytes: file.size,
         stage: "Journal upload ready!",
       });
+      flashSuccess("Document uploaded successfully!");
 
       if (docMeta.suggested_title && !newJournalTitle.trim()) {
         setNewJournalTitle(docMeta.suggested_title);
@@ -1495,7 +1497,7 @@ export function AdminDashboardPage() {
     if (controller.signal.aborted) {
       setActionError("Bulk journal upload canceled by administrator.");
     } else if (errors.length === 0 && successfulCount > 0) {
-      flashSuccess(`Successfully published all ${successfulCount} journal papers as standardized PDFs!`);
+      flashSuccess(`Document uploaded successfully! Published all ${successfulCount} journal papers as standardized PDFs.`);
       closeBatchJournalModal();
     } else if (successfulCount > 0) {
       flashSuccess(`Published ${successfulCount} journals. ${errors.length} file(s) encountered issues: ${errors.join("; ")}`);

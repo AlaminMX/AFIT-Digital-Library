@@ -23,7 +23,7 @@ async function generateWithGeminiFallback(options: {
   const gemini = getGemini();
   if (!gemini) return null;
 
-  const models = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"];
+  const models = ["gemini-3.6-flash", "gemini-flash-latest"];
   const timeoutMs = options.timeoutMs || 9000;
 
   for (const model of models) {
@@ -101,13 +101,14 @@ function sanitizeForWinAnsi(text: string): string {
 export async function extractPdfText(buffer: Buffer, maxPages = 3): Promise<string> {
   try {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    const standardFontDataUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version || "4.10.38"}/standard_fonts/`;
-    const cMapUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version || "4.10.38"}/cmaps/`;
+    const standardFontDataUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
+    const cMapUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
     const doc = await pdfjs.getDocument({
       data: new Uint8Array(buffer),
       standardFontDataUrl,
       cMapUrl,
       cMapPacked: true,
+      disableFontFace: true,
     }).promise;
     const pagesToRead = Math.min(doc.numPages, maxPages);
     let fullText = "";
