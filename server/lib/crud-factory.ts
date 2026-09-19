@@ -1,9 +1,8 @@
 import crypto from "crypto";
 import fs from "fs";
-import path from "path";
 import type { Router, Request, Response } from "express";
 import { supabaseAdmin } from "./supabase.js";
-import { readJsonFile, writeJsonFile } from "./storage.js";
+import { readJsonFile, writeJsonFile, resolveUploadPath } from "./storage.js";
 import { requireAdminAuth } from "./auth.js";
 
 // --- GENERIC ADMIN CRUD FACTORY ---
@@ -332,11 +331,10 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
       }
 
       // Local Disk Cleanup
-      if (urlOrPath.startsWith("/uploads/") || urlOrPath.includes("public/uploads/")) {
+      if (urlOrPath.startsWith("/uploads/")) {
         try {
-          const relativePath = urlOrPath.replace(/^\/uploads\//, "");
-          const diskPath = path.join(process.cwd(), "public", "uploads", relativePath);
-          if (fs.existsSync(diskPath)) {
+          const diskPath = resolveUploadPath(urlOrPath);
+          if (diskPath && fs.existsSync(diskPath)) {
             fs.unlinkSync(diskPath);
             console.log(`Successfully unlinked local file: ${diskPath}`);
           }
