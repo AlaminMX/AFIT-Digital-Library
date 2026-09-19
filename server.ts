@@ -4,6 +4,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 
 import { ensureStorageDirs, UPLOADS_DIR, readJsonFile } from "./server/lib/storage";
+import { purgePlaceholderResources } from "./server/lib/purge-placeholders";
 import { getAdminSecret } from "./server/lib/auth";
 import {
   DEFAULT_DEPARTMENTS,
@@ -32,9 +33,9 @@ try {
 const app = express();
 const PORT = 3000;
 
-// Middleware
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+// Middleware with generous payload limit to allow large document uploads without restriction
+app.use(express.json({ limit: "1000mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1000mb" }));
 app.use(cookieParser());
 
 // Ensure upload/data directories exist and serve uploaded files statically
@@ -76,6 +77,9 @@ app.use((err: unknown, _req: Request, res: Response, next: express.NextFunction)
 
 // --- VITE MIDDLEWARE & STATIC SERVING ---
 async function startServer() {
+  // Purge any placeholder mock books and journals from database and local storage
+  await purgePlaceholderResources().catch((err) => console.warn("Purge error on startup:", err));
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },

@@ -20,6 +20,131 @@ if (typeof window !== "undefined") {
 // In-memory cache for rendered thumbnails to avoid repeated PDF parsing
 const thumbnailCache = new Map<string, string>();
 
+// IndexedDB persistent storage for PDF thumbnails so they never have to be re-extracted
+const DB_NAME = "afit_library_thumbnails";
+const STORE_NAME = "thumbnails";
+const DB_VERSION = 1;
+
+let idbPromise: Promise<IDBDatabase | null> | null = null;
+
+function getThumbnailDb(): Promise<IDBDatabase | null> {
+  if (typeof window === "undefined" || !window.indexedDB) {
+    return Promise.resolve(null);
+  }
+  if (!idbPromise) {
+    idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => {
+          console.warn("IndexedDB open error for thumbnails:", req.error);
+          resolve(null);
+        };
+      } catch (e) {
+        console.warn("IndexedDB initialization skipped:", e);
+        resolve(null);
+      }
+    });
+  }
+  return idbPromise;
+}
+
+/**
+ * Returns a cached thumbnail synchronously from memory if available
+ */
+export function getCachedThumbnailSync(key: string): string | null {
+  if (!key) return null;
+  return thumbnailCache.get(key) || null;
+}
+
+/**
+ * Retrieves a thumbnail from memory cache or persistent IndexedDB
+ */
+export async function getPersistedThumbnail(key: string): Promise<string | null> {
+  if (!key) return null;
+  if (thumbnailCache.has(key)) {
+    return thumbnailCache.get(key)!;
+  }
+  try {
+    const db = await getThumbnailDb();
+    if (!db) return null;
+    return await new Promise<string | null>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.get(key);
+        req.onsuccess = () => {
+          const val = req.result as string | undefined;
+          if (val) {
+            thumbnailCache.set(key, val);
+            resolve(val);
+          } else {
+            resolve(null);
+          }
+        };
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persists a thumbnail into memory and durable IndexedDB storage
+ */
+export async function setPersistedThumbnail(key: string, dataUrl: string): Promise<void> {
+  if (!key || !dataUrl) return;
+  thumbnailCache.set(key, dataUrl);
+  try {
+    const db = await getThumbnailDb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        store.put(dataUrl, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/**
+ * Permanently saves a generated cover thumbnail to the backend database / JSON records
+ */
+export async function saveDocumentCoverToServer(
+  id: string,
+  type: "book" | "journal",
+  coverImage: string
+): Promise<boolean> {
+  if (!id || !coverImage || coverImage.startsWith("blob:")) return false;
+  try {
+    const res = await fetch("/api/documents/save-cover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, type, cover_image: coverImage }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn("Could not sync document cover to server:", err);
+    return false;
+  }
+}
+
 export interface PdfThumbnailResult {
   dataUrl: string;
   blob: Blob;
@@ -47,8 +172,13 @@ export async function generatePdfThumbnailFromArrayBuffer(
   targetWidth = 600,
   filename = "cover.jpg"
 ): Promise<PdfThumbnailResult> {
+  const standardFontDataUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/standard_fonts/`;
+  const cMapUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/cmaps/`;
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(arrayBuffer),
+    standardFontDataUrl,
+    cMapUrl,
+    cMapPacked: true,
   });
 
   const pdf = await loadingTask.promise;
@@ -114,12 +244,27 @@ export async function generatePdfThumbnailFromUrl(
 ): Promise<string> {
   if (!pdfUrl) return "";
 
+  // 1. Check in-memory cache first
   if (thumbnailCache.has(pdfUrl)) {
     return thumbnailCache.get(pdfUrl)!;
   }
 
+  // 2. Check durable IndexedDB persistent cache
+  const persisted = await getPersistedThumbnail(pdfUrl);
+  if (persisted) {
+    thumbnailCache.set(pdfUrl, persisted);
+    return persisted;
+  }
+
   const renderFromUrl = async (url: string) => {
-    const loadingTask = pdfjsLib.getDocument({ url });
+    const standardFontDataUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/standard_fonts/`;
+    const cMapUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version || "4.10.38"}/cmaps/`;
+    const loadingTask = pdfjsLib.getDocument({
+      url,
+      standardFontDataUrl,
+      cMapUrl,
+      cMapPacked: true,
+    });
     const pdf = await loadingTask.promise;
     const page = await pdf.getPage(1);
 
@@ -148,6 +293,8 @@ export async function generatePdfThumbnailFromUrl(
   try {
     const dataUrl = await renderFromUrl(pdfUrl);
     thumbnailCache.set(pdfUrl, dataUrl);
+    // Persist permanently into IndexedDB
+    await setPersistedThumbnail(pdfUrl, dataUrl);
     return dataUrl;
   } catch (err) {
     if (pdfUrl.startsWith("http://") || pdfUrl.startsWith("https://")) {
@@ -155,6 +302,8 @@ export async function generatePdfThumbnailFromUrl(
         const proxiedUrl = `/api/documents/stream?url=${encodeURIComponent(pdfUrl)}`;
         const dataUrl = await renderFromUrl(proxiedUrl);
         thumbnailCache.set(pdfUrl, dataUrl);
+        // Persist permanently into IndexedDB
+        await setPersistedThumbnail(pdfUrl, dataUrl);
         return dataUrl;
       } catch (proxyErr) {
         console.warn("Proxy fallback also failed for:", pdfUrl, proxyErr);

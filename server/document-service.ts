@@ -15,6 +15,47 @@ function getGemini(): GoogleGenAI | null {
   return geminiClient;
 }
 
+async function generateWithGeminiFallback(options: {
+  contents: unknown;
+  config?: Record<string, unknown>;
+  timeoutMs?: number;
+}): Promise<{ text?: string } | null> {
+  const gemini = getGemini();
+  if (!gemini) return null;
+
+  const models = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"];
+  const timeoutMs = options.timeoutMs || 9000;
+
+  for (const model of models) {
+    try {
+      const call = (gemini.models.generateContent as unknown as (params: {
+        model: string;
+        contents: unknown;
+        config?: unknown;
+      }) => Promise<{ text?: string }>)({
+        model,
+        contents: options.contents,
+        config: options.config,
+      });
+      const timeoutPromise = new Promise<null>((_, reject) =>
+        setTimeout(() => reject(new Error(`AI model ${model} timeout`)), timeoutMs)
+      );
+      const res = (await Promise.race([call, timeoutPromise])) as { text?: string } | null;
+      if (res?.text) {
+        return res;
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.warn(`Model ${model} attempt warning:`, errMsg);
+      // If 429 rate limit hit, short pause before trying next fallback model
+      if (errMsg.includes("429") || errMsg.includes("quota")) {
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+  }
+  return null;
+}
+
 export interface ConvertResult {
   pdfBuffer: Buffer;
   extractedText: string;
@@ -60,7 +101,14 @@ function sanitizeForWinAnsi(text: string): string {
 export async function extractPdfText(buffer: Buffer, maxPages = 3): Promise<string> {
   try {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+    const standardFontDataUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version || "4.10.38"}/standard_fonts/`;
+    const cMapUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version || "4.10.38"}/cmaps/`;
+    const doc = await pdfjs.getDocument({
+      data: new Uint8Array(buffer),
+      standardFontDataUrl,
+      cMapUrl,
+      cMapPacked: true,
+    }).promise;
     const pagesToRead = Math.min(doc.numPages, maxPages);
     let fullText = "";
     for (let i = 1; i <= pagesToRead; i++) {
@@ -585,18 +633,16 @@ export async function generateAcademicAbstract(params: {
 }): Promise<string> {
   const { title, author, department, excerpt, type } = params;
   const isJournal = type === "journal";
-  const gemini = getGemini();
 
   const authorTrimmed = author && author.trim().length > 0 && !author.toLowerCase().includes("faculty") ? author.trim() : null;
 
-  if (gemini) {
-    try {
-      const prompt = `You are a distinguished academic archivist and research editor at the Air Force Institute of Technology (AFIT).
+  try {
+    const prompt = `You are a distinguished academic archivist and research editor at the Air Force Institute of Technology (AFIT).
 Write a professional, concise academic ${isJournal ? "abstract" : "synopsis"} (approximately 90-140 words) for the following ${isJournal ? "journal research paper" : "academic book"}:
 - Title: "${title}"
 ${authorTrimmed ? `- Author/Publisher: "${authorTrimmed}"` : "- Author: (Unspecified / Institutional Repository)"}
 ${department ? `- Department: "${department}"` : ""}
-${excerpt ? `- Text sample/notes: "${excerpt.slice(0, 1500)}"` : ""}
+${excerpt ? `- Text sample/notes: "${excerpt.slice(0, 1800)}"` : ""}
 
 Rules:
 1. Write in a formal, scholarly third-person tone.
@@ -604,18 +650,17 @@ Rules:
 3. If no author is specified, do NOT invent, assume, or guess any author name.
 4. Output ONLY the abstract text directly without any introductory conversational remarks or quotes.`;
 
-      const response = await gemini.models.generateContent({
-        model: "gemini-3.8-flash",
-        contents: prompt,
-      });
+    const response = await generateWithGeminiFallback({
+      contents: prompt,
+      timeoutMs: 8000,
+    });
 
-      const generated = response.text?.trim();
-      if (generated && generated.length > 40) {
-        return generated;
-      }
-    } catch (err) {
-      console.warn("Gemini abstract generation failed, using fallback synthesizer:", err);
+    const generated = response?.text?.trim();
+    if (generated && generated.length > 40) {
+      return generated;
     }
+  } catch (err) {
+    console.warn("Gemini abstract generation fallback warning:", err);
   }
 
   // Fallback intelligent academic abstract generator
@@ -647,17 +692,16 @@ export async function extractDocumentMetadata(
   mimetype: string,
   extractedText: string
 ): Promise<ExtractedDocumentMetadata> {
-  const cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ").trim();
-  const gemini = getGemini();
+  const isGenericDocName = /^doc[\s\-_0-9a-f]+/i.test(filename) || /^doc\s+\d+/i.test(filename);
+  let cleanTitle = filename.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ").trim();
 
-  if (gemini) {
-    try {
-      const promptText = `You are an academic document parser for a university digital library.
-Analyze this uploaded academic document (book or journal paper).
+  try {
+    const promptText = `You are an academic document parser for a university digital library.
+Analyze this uploaded academic document (book or research paper).
 Extract:
-1. "title": The actual title of the book or research paper (or clean title derived from filename if unstated).
+1. "title": The ACTUAL, true scholarly title of the publication or research paper found in the document. (Note: the filename "${filename}" might be an automated timestamp/hash; you MUST discover the REAL title from the document text).
 2. "author": The EXACT author(s) name as written in the document (e.g. "Dr. John Doe, Prof. Jane Smith"). If NO author is explicitly written or stated in the document, return null. DO NOT guess, invent, assume, or write placeholder names (never return "AFIT Faculty", "Anonymous", "Staff", or similar assumptions).
-3. "publisher": The publisher name if explicitly stated in the document, otherwise null.
+3. "publisher": The publisher or institution name if explicitly stated in the document, otherwise null.
 4. "publicationYear": The 4-digit publication year if found (e.g. "2024"), otherwise null.
 5. "abstract": A concise, formal scholarly academic abstract or synopsis (90-130 words) summarizing the core subject, methodology, and relevance.
 
@@ -670,61 +714,85 @@ Respond ONLY with valid JSON conforming to this schema:
   "abstract": string
 }`;
 
-      const textSample = extractedText ? extractedText.slice(0, 3500) : `Filename: ${filename}`;
-      const contents = [`Document text excerpt from opening pages:\n${textSample}\n\n${promptText}`];
+    const textSample = extractedText ? extractedText.slice(0, 4500) : `Filename: ${filename}`;
+    const contents = [`Document text excerpt from opening pages:\n${textSample}\n\n${promptText}`];
 
-      const geminiCall = gemini.models.generateContent({
-        model: "gemini-3.8-flash",
-        contents,
-        config: {
-          responseMimeType: "application/json",
-        },
-      });
+    const response = await generateWithGeminiFallback({
+      contents,
+      config: {
+        responseMimeType: "application/json",
+      },
+      timeoutMs: 10000,
+    });
 
-      const timeoutCall = new Promise<null>((_, reject) =>
-        setTimeout(() => reject(new Error("AI document metadata timeout")), 3500)
-      );
+    const responseText = response?.text?.trim();
+    if (responseText) {
+      const parsed = JSON.parse(responseText);
+      const rawAuthor = parsed.author && typeof parsed.author === "string" ? parsed.author.trim() : null;
+      const isInvalidAuthor =
+        !rawAuthor ||
+        rawAuthor.toLowerCase().includes("faculty") ||
+        rawAuthor.toLowerCase().includes("unknown") ||
+        rawAuthor.toLowerCase().includes("anonymous") ||
+        rawAuthor.toLowerCase().includes("afit");
 
-      const response = (await Promise.race([geminiCall, timeoutCall])) as { text?: string } | null;
+      const parsedAuthor = isInvalidAuthor ? null : rawAuthor;
+      const parsedTitle = parsed.title?.trim();
+      const effectiveTitle = parsedTitle && !/^doc[\s\-_0-9a-f]+/i.test(parsedTitle) ? parsedTitle : cleanTitle;
 
-      const responseText = response?.text?.trim();
-      if (responseText) {
-        const parsed = JSON.parse(responseText);
-        const rawAuthor = parsed.author && typeof parsed.author === "string" ? parsed.author.trim() : null;
-        const isInvalidAuthor =
-          !rawAuthor ||
-          rawAuthor.toLowerCase().includes("faculty") ||
-          rawAuthor.toLowerCase().includes("unknown") ||
-          rawAuthor.toLowerCase().includes("anonymous") ||
-          rawAuthor.toLowerCase().includes("afit");
-
-        const parsedAuthor = isInvalidAuthor ? null : rawAuthor;
-
-        return {
-          title: parsed.title?.trim() || cleanTitle,
-          author: parsedAuthor,
-          publisher: parsed.publisher && typeof parsed.publisher === "string" ? parsed.publisher.trim() : null,
-          publicationYear:
-            parsed.publicationYear && typeof parsed.publicationYear === "string"
-              ? parsed.publicationYear.trim()
-              : null,
-          abstract:
-            parsed.abstract?.trim() ||
-            (await generateAcademicAbstract({ title: cleanTitle, author: parsedAuthor, excerpt: extractedText })),
-        };
-      }
-    } catch (err) {
-      console.warn("AI metadata extraction skipped/timed out, using fast heuristic parser:", err);
+      return {
+        title: effectiveTitle,
+        author: parsedAuthor,
+        publisher: parsed.publisher && typeof parsed.publisher === "string" ? parsed.publisher.trim() : null,
+        publicationYear:
+          parsed.publicationYear && typeof parsed.publicationYear === "string"
+            ? parsed.publicationYear.trim()
+            : null,
+        abstract:
+          parsed.abstract?.trim() ||
+          (await generateAcademicAbstract({ title: effectiveTitle, author: parsedAuthor, excerpt: extractedText })),
+      };
     }
+  } catch (err) {
+    console.warn("AI metadata extraction skipped/timed out, using fast heuristic parser:", err);
   }
 
-  // Enhanced heuristic extraction fallback (runs in < 5ms)
+  // Enhanced heuristic extraction fallback
   let detectedAuthor: string | null = null;
   let detectedYear: string | null = null;
   let detectedPublisher: string | null = null;
 
   if (extractedText) {
     const textHead = extractedText.slice(0, 3000);
+
+    // If filename was generic "doc ...", attempt to find first prominent heading or line
+    if (isGenericDocName || /^doc[\s\-_0-9a-f]+/i.test(cleanTitle)) {
+      const lines = extractedText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => {
+          if (l.length < 5 || l.length > 180) return false;
+          const lower = l.toLowerCase();
+          if (/^(page\s+\d+|\d+|chapter\s+\d+|contents|table of contents|http|www|copyright|all rights|issn|isbn|doi:|vol\.|volume|issue)/i.test(lower)) {
+            return false;
+          }
+          if (lower.startsWith("air force institute") || lower.startsWith("department of") || lower.startsWith("faculty of")) {
+            return false;
+          }
+          return true;
+        });
+
+      if (lines.length > 0) {
+        // Take the first clean title line or combine first two if short
+        let candidate = lines[0];
+        if (candidate.length < 35 && lines[1] && lines[1].length < 60 && !lines[1].includes(":")) {
+          candidate = `${candidate} - ${lines[1]}`;
+        }
+        if (candidate) {
+          cleanTitle = candidate;
+        }
+      }
+    }
 
     // 1. Author detection patterns
     const authorPatterns = [

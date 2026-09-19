@@ -7,7 +7,7 @@ import {
   Newspaper,
   Layers,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import { getDepartments, type Department } from "@/lib/supabase/queries/departments";
@@ -83,6 +83,22 @@ export function DepartmentsPage() {
   const deptMap = new Map(departments?.map(d => [d.id, d]) || []);
   const totalResults = matchingDepts.length + matchingBooks.length + matchingJournals.length;
 
+  const deptBookCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    books.forEach((b) => {
+      if (b.department_id) map.set(b.department_id, (map.get(b.department_id) || 0) + 1);
+    });
+    return map;
+  }, [books]);
+
+  const deptJournalCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    journals.forEach((j) => {
+      if (j.department_id) map.set(j.department_id, (map.get(j.department_id) || 0) + 1);
+    });
+    return map;
+  }, [journals]);
+
   return (
     <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-20">
       {/* Back to Home navigation */}
@@ -96,7 +112,7 @@ export function DepartmentsPage() {
           )}
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
-          <span>Back to Home</span>
+          <span>Back</span>
         </Link>
       </div>
 
@@ -138,6 +154,8 @@ export function DepartmentsPage() {
                 <DepartmentCard
                   key={department.id}
                   department={department}
+                  bookCount={deptBookCounts.get(department.id) || 0}
+                  journalCount={deptJournalCounts.get(department.id) || 0}
                   className={isTaller ? "min-h-[380px] sm:min-h-[420px]" : "min-h-[320px] sm:min-h-[360px]"}
                 />
               );
@@ -206,7 +224,13 @@ export function DepartmentsPage() {
               </div>
               <div className="grid gap-6 sm:grid-cols-2">
                 {matchingDepts.map((dept) => (
-                  <DepartmentCard key={dept.id} department={dept} className="min-h-[280px]" />
+                  <DepartmentCard
+                    key={dept.id}
+                    department={dept}
+                    bookCount={deptBookCounts.get(dept.id) || 0}
+                    journalCount={deptJournalCounts.get(dept.id) || 0}
+                    className="min-h-[280px]"
+                  />
                 ))}
               </div>
             </div>
@@ -227,8 +251,8 @@ export function DepartmentsPage() {
                       key={book.id}
                       className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs hover:shadow-md transition-all"
                     >
-                      <div className="relative w-full h-52 bg-muted/30 p-4 flex items-center justify-center border-b border-border/60 overflow-hidden">
-                        <div className="relative h-full aspect-3/4 max-h-44 rounded shadow-sm overflow-hidden bg-card">
+                      <div className="relative w-full h-72 sm:h-80 bg-muted/30 p-4 flex items-center justify-center border-b border-border/60 overflow-hidden">
+                        <div className="relative h-full aspect-3/4 max-h-64 sm:max-h-72 rounded shadow-sm overflow-hidden bg-card">
                           <BookCoverThumbnail
                             title={book.title}
                             author={book.author || undefined}
@@ -236,7 +260,9 @@ export function DepartmentsPage() {
                             filePath={book.file_path}
                             category={book.category}
                             aspectRatio="none"
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover object-top"
+                            documentId={book.id}
+                            documentType="book"
                           />
                         </div>
                         {dept && (
@@ -297,8 +323,8 @@ export function DepartmentsPage() {
                       key={journal.id}
                       className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs hover:shadow-md transition-all"
                     >
-                      <div className="relative w-full h-52 bg-muted/30 p-4 flex items-center justify-center border-b border-border/60 overflow-hidden">
-                        <div className="relative h-full aspect-3/4 max-h-44 rounded shadow-sm overflow-hidden bg-card">
+                      <div className="relative w-full h-72 sm:h-80 bg-muted/30 p-4 flex items-center justify-center border-b border-border/60 overflow-hidden">
+                        <div className="relative h-full aspect-3/4 max-h-64 sm:max-h-72 rounded shadow-sm overflow-hidden bg-card">
                           <BookCoverThumbnail
                             title={journal.title}
                             author={journal.publisher || undefined}
@@ -306,7 +332,9 @@ export function DepartmentsPage() {
                             filePath={journal.file_path}
                             category={journal.category || "Journal"}
                             aspectRatio="none"
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover object-top"
+                            documentId={journal.id}
+                            documentType="journal"
                           />
                         </div>
                         {dept && (
@@ -357,45 +385,112 @@ export function DepartmentsPage() {
   );
 }
 
-function DepartmentCard({ department, className }: { department: Department; className?: string }) {
+function DepartmentCard({
+  department,
+  bookCount = 0,
+  journalCount = 0,
+  className,
+}: {
+  department: Department;
+  bookCount?: number;
+  journalCount?: number;
+  className?: string;
+}) {
   const accent = department.color || DEFAULT_ACCENT;
 
   return (
-    <Link
-      className={`group relative flex flex-col justify-end overflow-hidden rounded-2xl border border-border bg-card p-8 shadow-sm transition-all hover:border-sky-400 hover:shadow-xl hover:shadow-sky-500/10 ${className || "min-h-[340px]"}`}
+    <div
+      className={cn(
+        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm transition-all duration-300 hover:border-primary/60 hover:shadow-xl",
+        className || "min-h-[340px]"
+      )}
       style={{ "--accent": accent } as React.CSSProperties}
-      to={`/departments/${department.slug}`}
     >
-      {department.background_image_url && (
+      {/* Accent Color Top Indicator */}
+      <div
+        className="absolute top-0 inset-x-0 h-1.5 z-20 transition-all duration-300 group-hover:h-2"
+        style={{ backgroundColor: accent }}
+      />
+
+      {/* Background Cover Image or Academic Pattern */}
+      {department.background_image_url ? (
         <>
           <div
             aria-hidden="true"
             className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
             style={{ backgroundImage: `url(${department.background_image_url})` }}
           />
-          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/60 to-black/30" />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/70 to-black/40 group-hover:via-black/60 transition-colors"
+          />
         </>
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950"
+        />
       )}
 
-      <div className="relative z-10">
-        <span className="inline-block text-xs font-bold uppercase tracking-wider text-white/90 bg-black/50 backdrop-blur-md px-3 py-1 rounded-md border border-white/20 mb-3 group-hover:border-sky-400/60 transition-colors">
-          Department Library
+      {/* Top Meta Bar */}
+      <div className="relative z-10 p-6 pb-0 flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider text-white bg-white/10 backdrop-blur-md border border-white/15">
+          <Layers className="size-3 text-sky-300" />
+          Academic Department
         </span>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-serif group-hover:text-sky-300 transition-colors leading-tight">
-          {department.name}
-        </h2>
+
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-white/90 bg-black/40 backdrop-blur-sm border border-white/10">
+            <BookOpen className="size-3 text-amber-300" />
+            <span>{bookCount} {bookCount === 1 ? "Book" : "Books"}</span>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-white/90 bg-black/40 backdrop-blur-sm border border-white/10">
+            <Newspaper className="size-3 text-emerald-300" />
+            <span>{journalCount} {journalCount === 1 ? "Journal" : "Journals"}</span>
+          </span>
+        </div>
+      </div>
+
+      {/* Content Area */}
+      <div className="relative z-10 p-6 pt-4 flex-1 flex flex-col justify-end">
+        <Link to={`/departments/${department.slug}`} className="block group-hover:underline-offset-2">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-serif tracking-tight group-hover:text-sky-300 transition-colors leading-snug">
+            {department.name}
+          </h2>
+        </Link>
         {department.description && (
-          <p className="mt-2.5 text-sm sm:text-base leading-relaxed text-white/85 line-clamp-2 max-w-xl font-sans">
+          <p className="mt-2.5 text-sm sm:text-base leading-relaxed text-white/80 line-clamp-2 font-sans">
             {department.description}
           </p>
         )}
-        
-        <div className="mt-6 pt-4 border-t border-white/20 flex items-center justify-between text-sm font-semibold text-white group-hover:text-sky-300 transition-colors">
-          <span>Explore department repository</span>
-          <ArrowRight aria-hidden="true" className="size-5 transition-transform group-hover:translate-x-1.5" />
+
+        {/* Action Row */}
+        <div className="mt-6 pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to={`/departments/${department.slug}`}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-white group-hover:text-sky-300 transition-colors"
+          >
+            <span>Explore Department</span>
+            <ArrowRight aria-hidden="true" className="size-4 transition-transform group-hover:translate-x-1.5" />
+          </Link>
+
+          <div className="flex items-center gap-2">
+            <Link
+              to={`/departments/${department.slug}/books`}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 hover:text-white transition-colors border border-white/10"
+            >
+              Books ({bookCount})
+            </Link>
+            <Link
+              to={`/departments/${department.slug}/journals`}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 hover:text-white transition-colors border border-white/10"
+            >
+              Journals ({journalCount})
+            </Link>
+          </div>
         </div>
       </div>
-    </Link>
+    </div>
   );
 }
 

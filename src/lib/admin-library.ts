@@ -214,12 +214,12 @@ function uploadWithProgressXhr<T>(
         try {
           const errData = JSON.parse(xhr.responseText);
           const defaultMsg = xhr.status === 413
-            ? "File size exceeds server upload limit (max 100 MB)."
+            ? "File size exceeds server upload limit."
             : `Upload failed with status code ${xhr.status}`;
           reject(new Error(errData.error || defaultMsg));
         } catch {
           if (xhr.status === 413) {
-            reject(new Error("Upload rejected: file exceeds the server size limit (max 100 MB)."));
+            reject(new Error("Upload rejected: file exceeds server upload limits."));
           } else {
             reject(new Error(`Upload failed with status code ${xhr.status}`));
           }
@@ -412,3 +412,63 @@ export async function updateAdminStats(stats: InstitutionalStats): Promise<Insti
   });
   return handleJsonResponse<InstitutionalStats>(res, "Failed to update institutional stats.");
 }
+
+// --- BUCKET RECONCILIATION ---
+export interface ReconcileResult {
+  success: boolean;
+  reconciledCount: number;
+  updatedCount?: number;
+  items: Array<{
+    id: string;
+    title: string;
+    type: "book" | "journal";
+    department: string;
+    file_path: string;
+    file_size: string;
+  }>;
+  updated?: Array<{
+    id: string;
+    old_title: string;
+    new_title: string;
+    type: "book" | "journal";
+  }>;
+}
+
+export async function reconcileStorageBucket(forceRegenerate?: boolean): Promise<ReconcileResult> {
+  const res = await fetch("/api/admin/reconcile-bucket", {
+    method: "POST",
+    credentials: "include",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ force_regenerate: Boolean(forceRegenerate) }),
+  });
+  return handleJsonResponse<ReconcileResult>(res, "Failed to reconcile storage bucket.");
+}
+
+// --- DOCUMENT METADATA REGENERATION ---
+export interface RegenerateMetadataResult {
+  success: boolean;
+  metadata: {
+    title: string;
+    author: string;
+    publisher: string;
+    publicationYear: string;
+    abstract: string;
+  };
+  updatedRecord?: Record<string, unknown>;
+}
+
+export async function regenerateAdminMetadata(options: {
+  file_url?: string;
+  document_id?: string;
+  type?: "book" | "journal";
+  auto_save?: boolean;
+}): Promise<RegenerateMetadataResult> {
+  const res = await fetch("/api/admin/regenerate-metadata", {
+    method: "POST",
+    credentials: "include",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(options),
+  });
+  return handleJsonResponse<RegenerateMetadataResult>(res, "Failed to regenerate document metadata.");
+}
+

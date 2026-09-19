@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import type { Router, Request, Response } from "express";
 import { supabaseAdmin } from "./supabase.js";
 import { readJsonFile, writeJsonFile } from "./storage.js";
@@ -13,6 +15,83 @@ export interface CrudOptions {
   ascending?: boolean;
   requiredFields: string[];
   defaultData: Record<string, unknown>[];
+}
+
+// Allowed database columns per table to prevent unknown fields from failing inserts
+const TABLE_COLUMNS: Record<string, string[]> = {
+  books: [
+    "id",
+    "department_id",
+    "title",
+    "author",
+    "description",
+    "cover_image",
+    "isbn",
+    "publisher",
+    "publication_year",
+    "edition",
+    "category",
+    "file_path",
+    "file_size",
+    "status",
+    "uploaded_by",
+    "created_at",
+    "updated_at",
+  ],
+  journals: [
+    "id",
+    "department_id",
+    "title",
+    "description",
+    "cover_image",
+    "publisher",
+    "issn",
+    "volume",
+    "issue",
+    "publication_date",
+    "category",
+    "file_path",
+    "file_size",
+    "status",
+    "uploaded_by",
+    "created_at",
+    "updated_at",
+  ],
+  departments: [
+    "id",
+    "faculty_id",
+    "name",
+    "slug",
+    "code",
+    "description",
+    "is_visible",
+    "display_order",
+    "created_at",
+    "updated_at",
+  ],
+};
+
+function sanitizeRecordForTable(table: string, record: Record<string, unknown>): Record<string, unknown> {
+  const allowed = TABLE_COLUMNS[table];
+  if (!allowed) return { ...record };
+
+  const sanitized: Record<string, unknown> = {};
+  for (const key of allowed) {
+    if (key in record) {
+      sanitized[key] = record[key];
+    }
+  }
+
+  // Type coercions
+  if (table === "books" && "publication_year" in sanitized) {
+    const yr = sanitized.publication_year;
+    if (typeof yr === "string") {
+      const parsed = parseInt(yr, 10);
+      sanitized.publication_year = isNaN(parsed) ? null : parsed;
+    }
+  }
+
+  return sanitized;
 }
 
 export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void {
@@ -31,12 +110,10 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
           .order(orderColumn, { ascending });
 
         if (!error && data) {
-          // Merge Supabase with local records so locally saved/updated items are always included
-          const localMap = new Map(localData.map((item) => [String(item.id), item]));
-          for (const item of data) {
-            localMap.set(String(item.id), item);
-          }
-          const merged = Array.from(localMap.values());
+          // If Supabase is active, return Supabase records (merged with local items only if not deleted)
+          const supabaseIds = new Set(data.map((item) => String(item.id)));
+          const extraLocal = localData.filter((item) => !supabaseIds.has(String(item.id)));
+          const merged = [...data, ...extraLocal];
           merged.sort((a, b) => {
             const valA = a[orderColumn];
             const valB = b[orderColumn];
@@ -47,6 +124,8 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
           });
           res.json({ [resourcePath]: merged });
           return;
+        } else if (error) {
+          console.warn(`Supabase ${table} read returned error:`, error);
         }
       } catch (err) {
         console.warn(`Supabase ${table} read error, using local data:`, err);
@@ -93,7 +172,7 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
 
     const id = body.id || crypto.randomUUID();
     const now = new Date().toISOString();
-    const newRecord = {
+    const newRecord: Record<string, unknown> = {
       ...body,
       id,
       created_at: body.created_at || now,
@@ -102,7 +181,8 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
 
     if (supabaseAdmin) {
       try {
-        const { data, error } = await supabaseAdmin.from(table).insert(newRecord).select().single();
+        const payloadToInsert = sanitizeRecordForTable(table, newRecord);
+        const { data, error } = await supabaseAdmin.from(table).insert(payloadToInsert).select().single();
         if (!error && data) {
           const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
           items.unshift(data);
@@ -110,8 +190,22 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
           res.status(201).json({ [singular]: data });
           return;
         }
-      } catch (err) {
-        console.warn(`Supabase ${table} insert error, saving locally:`, err);
+
+        if (error) {
+          console.error(`Supabase ${table} insert error details:`, error);
+          // If Supabase failed, return error if it was a data integrity issue
+          res.status(400).json({
+            error: `Failed to save ${singular} to database: ${error.message || "Database insert error"}`,
+            details: error,
+          });
+          return;
+        }
+      } catch (err: unknown) {
+        console.error(`Supabase ${table} insert exception:`, err);
+        res.status(500).json({
+          error: `Database exception saving ${singular}: ${err instanceof Error ? err.message : "Unknown error"}`,
+        });
+        return;
       }
     }
 
@@ -129,9 +223,11 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
 
     if (supabaseAdmin) {
       try {
+        const payloadToUpdate = sanitizeRecordForTable(table, { ...body, updated_at: now });
+        delete payloadToUpdate.id; // Do not update primary key
         const { data, error } = await supabaseAdmin
           .from(table)
-          .update({ ...body, updated_at: now })
+          .update(payloadToUpdate)
           .eq("id", id)
           .select()
           .single();
@@ -148,8 +244,16 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
           res.json({ [singular]: data });
           return;
         }
+
+        if (error) {
+          console.error(`Supabase ${table} update error:`, error);
+          res.status(400).json({
+            error: `Failed to update ${singular}: ${error.message || "Database update error"}`,
+          });
+          return;
+        }
       } catch (err) {
-        console.warn(`Supabase ${table} update error, saving locally:`, err);
+        console.error(`Supabase ${table} update exception:`, err);
       }
     }
 
@@ -175,17 +279,89 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
   router.delete(`/api/admin/${resourcePath}/:id`, requireAdminAuth, async (req: Request, res: Response) => {
     const { id } = req.params;
 
-    if (supabaseAdmin) {
-      try {
-        await supabaseAdmin.from(table).delete().eq("id", id);
-      } catch (err) {
-        console.warn(`Supabase ${table} delete error:`, err);
+    // 1. Find existing item to extract file paths for storage cleanup
+    const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
+    const existingItem = items.find((item) => String(item.id) === String(id));
+
+    const filePathsToDelete: string[] = [];
+    if (existingItem) {
+      if (typeof existingItem.file_path === "string" && existingItem.file_path) {
+        filePathsToDelete.push(existingItem.file_path);
+      }
+      if (typeof existingItem.cover_image === "string" && existingItem.cover_image) {
+        filePathsToDelete.push(existingItem.cover_image);
       }
     }
 
-    const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
+    if (supabaseAdmin) {
+      try {
+        const { data: dbItem } = await supabaseAdmin.from(table).select("*").eq("id", id).maybeSingle();
+        if (dbItem) {
+          if (typeof dbItem.file_path === "string" && dbItem.file_path && !filePathsToDelete.includes(dbItem.file_path)) {
+            filePathsToDelete.push(dbItem.file_path);
+          }
+          if (typeof dbItem.cover_image === "string" && dbItem.cover_image && !filePathsToDelete.includes(dbItem.cover_image)) {
+            filePathsToDelete.push(dbItem.cover_image);
+          }
+        }
+      } catch (err) {
+        console.warn(`Error finding ${table} record for storage cleanup:`, err);
+      }
+    }
+
+    // 2. Clean up files from Supabase storage bucket & local disk
+    for (const urlOrPath of filePathsToDelete) {
+      if (!urlOrPath) continue;
+
+      // Supabase Storage Cleanup
+      if (supabaseAdmin && (urlOrPath.includes("supabase.co/storage") || urlOrPath.includes("library-documents"))) {
+        try {
+          const urlParts = urlOrPath.split("/");
+          const fileName = urlParts[urlParts.length - 1]?.split("?")[0];
+          if (fileName && fileName !== ".emptyFolderPlaceholder") {
+            const { error: removeErr } = await supabaseAdmin.storage.from("library-documents").remove([fileName]);
+            if (removeErr) {
+              console.warn(`Supabase storage remove warning for ${fileName}:`, removeErr);
+            } else {
+              console.log(`Successfully removed document ${fileName} from library-documents bucket.`);
+            }
+          }
+        } catch (err) {
+          console.warn(`Error removing storage file ${urlOrPath}:`, err);
+        }
+      }
+
+      // Local Disk Cleanup
+      if (urlOrPath.startsWith("/uploads/") || urlOrPath.includes("public/uploads/")) {
+        try {
+          const relativePath = urlOrPath.replace(/^\/uploads\//, "");
+          const diskPath = path.join(process.cwd(), "public", "uploads", relativePath);
+          if (fs.existsSync(diskPath)) {
+            fs.unlinkSync(diskPath);
+            console.log(`Successfully unlinked local file: ${diskPath}`);
+          }
+        } catch (err) {
+          console.warn(`Error unlinking local disk file ${urlOrPath}:`, err);
+        }
+      }
+    }
+
+    // 3. Delete from Supabase database table
+    if (supabaseAdmin) {
+      try {
+        const { error: deleteErr } = await supabaseAdmin.from(table).delete().eq("id", id);
+        if (deleteErr) {
+          console.error(`Supabase ${table} delete error:`, deleteErr);
+        }
+      } catch (err) {
+        console.warn(`Supabase ${table} delete exception:`, err);
+      }
+    }
+
+    // 4. Delete from local JSON file
     const filtered = items.filter((item) => String(item.id) !== String(id));
     writeJsonFile(jsonFilename, filtered);
-    res.json({ success: true });
+
+    res.json({ success: true, message: `${singular} deleted completely.` });
   });
 }

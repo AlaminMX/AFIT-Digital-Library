@@ -5,7 +5,8 @@ import {
   FileText,
   Calendar,
   User,
-  FileCode,
+  Download,
+  Loader2,
   Bookmark,
   X,
   Maximize2,
@@ -33,7 +34,7 @@ export function DepartmentBooksPage() {
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
 
-  const handleDownloadClick = (id: string, format: "pdf" | "docx") => {
+  const handleDownloadClick = (id: string, format: "pdf" = "pdf") => {
     const key = `${id}-${format}`;
     setDownloadingFormat(key);
     setTimeout(() => {
@@ -116,12 +117,9 @@ export function DepartmentBooksPage() {
 
   return (
     <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-20">
-      <div className="mb-8 flex flex-wrap items-center gap-3">
-        <Link to="/" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-2 text-xs font-semibold shadow-2xs")}>
-          <ArrowLeft aria-hidden="true" className="size-4" /> Back to Home
-        </Link>
-        <Link to={`/departments/${department.slug}`} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "gap-1 text-xs text-muted-foreground hover:text-foreground")}>
-          {department.name} Hub
+      <div className="mb-8 flex items-center">
+        <Link to={`/departments/${department.slug}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-2 text-xs font-semibold shadow-2xs hover:bg-muted transition-colors")}>
+          <ArrowLeft aria-hidden="true" className="size-4" /> <span>Back</span>
         </Link>
       </div>
 
@@ -167,14 +165,14 @@ export function DepartmentBooksPage() {
             return (
               <div
                 key={book.id}
-                className="group relative flex flex-col justify-end overflow-hidden rounded-2xl border border-border/80 shadow-md hover:shadow-xl transition-all duration-300 h-[380px] sm:h-[420px] bg-slate-950 cursor-pointer"
+                className="group relative flex flex-col justify-end overflow-hidden rounded-2xl border border-border/80 shadow-md hover:shadow-xl transition-all duration-300 h-[480px] sm:h-[520px] bg-slate-950 cursor-pointer"
                 onClick={() => {
                   setSelectedBook(book);
                   setPreviewTab("both");
                 }}
               >
                 {/* Full Tile Thumbnail Background */}
-                <div className="absolute inset-0 w-full h-full">
+                <div className="absolute inset-0 w-full h-full bg-slate-950">
                   <BookCoverThumbnail
                     title={book.title}
                     author={book.author || undefined}
@@ -182,7 +180,7 @@ export function DepartmentBooksPage() {
                     filePath={book.file_path}
                     category={book.category}
                     aspectRatio="none"
-                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
+                    className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-700"
                   />
                 </div>
 
@@ -224,21 +222,17 @@ export function DepartmentBooksPage() {
                         href={`/api/documents/download?type=book&id=${book.id}&format=pdf`}
                         download
                         onClick={() => handleDownloadClick(book.id, "pdf")}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-2xs font-semibold uppercase tracking-wider bg-red-600 text-white hover:bg-red-500 shadow-sm transition-colors cursor-pointer"
-                        title="Download PDF"
+                        className="inline-flex items-center justify-center gap-1.5 h-8 min-w-16 px-3 rounded-lg text-2xs font-semibold uppercase tracking-wider bg-red-600 text-white hover:bg-red-500 shadow-sm transition-colors cursor-pointer"
+                        title="Download PDF Document"
                       >
-                        <FileText aria-hidden="true" className="size-3.5" />
-                        <span>{downloadingFormat === `${book.id}-pdf` ? "PDF..." : "PDF"}</span>
-                      </a>
-                      <a
-                        href={`/api/documents/download?type=book&id=${book.id}&format=docx`}
-                        download
-                        onClick={() => handleDownloadClick(book.id, "docx")}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-2xs font-semibold uppercase tracking-wider bg-blue-600 text-white hover:bg-blue-500 shadow-sm transition-colors cursor-pointer"
-                        title="Download Word (.DOCX)"
-                      >
-                        <FileCode aria-hidden="true" className="size-3.5" />
-                        <span>{downloadingFormat === `${book.id}-docx` ? "Word..." : "Word"}</span>
+                        {downloadingFormat === `${book.id}-pdf` ? (
+                          <Loader2 aria-hidden="true" className="size-4 animate-spin text-white" />
+                        ) : (
+                          <>
+                            <Download aria-hidden="true" className="size-3.5" />
+                            <span>PDF</span>
+                          </>
+                        )}
                       </a>
                     </div>
 
@@ -409,7 +403,7 @@ export function DepartmentBooksPage() {
                     <div className="rounded-xl border border-border/80 bg-muted/20 p-5 space-y-4 shadow-2xs">
                       {/* Properly Proportioned Physical Book Cover */}
                       <div className="w-full flex justify-center py-2 bg-background/50 rounded-lg border border-border/60">
-                        <div className="h-52 aspect-3/4 rounded-md overflow-hidden shadow-md border border-border/80 bg-card">
+                        <div className="h-72 sm:h-80 aspect-3/4 rounded-md overflow-hidden shadow-md border border-border/80 bg-card">
                           <BookCoverThumbnail
                             title={selectedBook.title}
                             author={selectedBook.author}
@@ -417,7 +411,7 @@ export function DepartmentBooksPage() {
                             filePath={selectedBook.file_path}
                             category={selectedBook.category}
                             aspectRatio="none"
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover object-top"
                           />
                         </div>
                       </div>
@@ -505,30 +499,24 @@ export function DepartmentBooksPage() {
                           <span>Download starting... Preparing your file.</span>
                         </div>
                       )}
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="flex flex-col gap-2">
                         <a
                           href={`/api/documents/download?type=book&id=${selectedBook.id}&format=pdf`}
                           download
                           onClick={() => handleDownloadClick(selectedBook.id, "pdf")}
                           className={cn(
                             buttonVariants({ variant: "default", size: "sm" }),
-                            "justify-center gap-1.5 h-8.5 text-xs font-semibold shadow-xs"
+                            "w-full justify-center gap-2 h-9 text-xs font-semibold shadow-xs"
                           )}
                         >
-                          <FileText aria-hidden="true" className="size-3.5" />
-                          <span>{downloadingFormat === `${selectedBook.id}-pdf` ? "Starting PDF..." : "PDF Format"}</span>
-                        </a>
-                        <a
-                          href={`/api/documents/download?type=book&id=${selectedBook.id}&format=docx`}
-                          download
-                          onClick={() => handleDownloadClick(selectedBook.id, "docx")}
-                          className={cn(
-                            buttonVariants({ variant: "outline", size: "sm" }),
-                            "justify-center gap-1.5 h-8.5 text-xs font-semibold border-border/80 hover:bg-muted"
+                          {downloadingFormat === `${selectedBook.id}-pdf` ? (
+                            <Loader2 aria-hidden="true" className="size-4 animate-spin text-white" />
+                          ) : (
+                            <>
+                              <Download aria-hidden="true" className="size-4" />
+                              <span>PDF</span>
+                            </>
                           )}
-                        >
-                          <FileCode aria-hidden="true" className="size-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>{downloadingFormat === `${selectedBook.id}-docx` ? "Converting Word..." : "Word (.DOCX)"}</span>
                         </a>
                       </div>
 

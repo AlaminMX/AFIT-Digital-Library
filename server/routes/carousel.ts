@@ -15,15 +15,11 @@ const CAROUSEL_BUCKET = "carousel-images";
 
 const uploadImage = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 30 * 1024 * 1024 }, // 30 MB max
 });
 
 const handleUploadImage = (req: Request, res: Response, next: express.NextFunction) => {
   uploadImage.single("image")(req, res, (err) => {
     if (err) {
-      if (err.code === "LIMIT_FILE_SIZE") {
-        return res.status(413).json({ error: "Image file exceeds maximum upload size (30 MB)." });
-      }
       return res.status(400).json({ error: err.message || "Failed to process uploaded image." });
     }
     next();

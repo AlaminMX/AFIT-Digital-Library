@@ -95,12 +95,6 @@ export function CarouselManager() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate size (max 20MB)
-    if (file.size > 20 * 1024 * 1024) {
-      setErrorMessage("Image file exceeds 20MB size limit.");
-      return;
-    }
-
     setIsUploading(true);
     setErrorMessage(null);
     try {
@@ -418,7 +412,7 @@ export function CarouselManager() {
                       </div>
                       <div>
                         <p className="text-xs font-semibold text-foreground">Upload cover image from your device</p>
-                        <p className="text-2xs text-muted-foreground">Accepts any format (PNG, JPG, WebP, GIF, SVG, BMP, AVIF, etc. up to 20MB)</p>
+                        <p className="text-2xs text-muted-foreground">Accepts any format (PNG, JPG, WebP, GIF, SVG, BMP, AVIF, etc.)</p>
                       </div>
                     </div>
                     <label className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2.5 text-xs font-semibold text-primary-foreground cursor-pointer shrink-0 transition-colors shadow-xs">

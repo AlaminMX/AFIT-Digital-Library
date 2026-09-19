@@ -17,43 +17,5 @@
     "uploaded_by": "Administrator",
     "created_at": "2026-09-13T02:43:04.076Z",
     "updated_at": "2026-09-13T02:43:04.076Z"
-  },
-  {
-    "id": "b1000000-0000-4000-8000-000000000002",
-    "department_id": "d1000000-0000-4000-8000-000000000003",
-    "title": "Principles of Business Administration & Strategic Management",
-    "author": "Col. M. S. Ibrahim (Retd.), Dr. Chinyere Uzor",
-    "description": "An authoritative guide to organizational leadership, military logistics management, and corporate strategy in modern institutions.",
-    "cover_image": "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80",
-    "isbn": "978-978-411-890-5",
-    "publisher": "Kaduna University Press",
-    "publication_year": 2023,
-    "edition": "1st Edition",
-    "category": "Management",
-    "file_path": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
-    "file_size": "3.8 MB",
-    "status": "published",
-    "uploaded_by": "Admin Librarian",
-    "created_at": "2026-09-01T00:00:00.000Z",
-    "updated_at": "2026-09-01T00:00:00.000Z"
-  },
-  {
-    "id": "b1000000-0000-4000-8000-000000000003",
-    "department_id": "d1000000-0000-4000-8000-000000000006",
-    "title": "Advanced Structural Engineering and Reinforced Concrete Design",
-    "author": "Engr. Prof. T. D. Aliyu",
-    "description": "Detailed analysis of load-bearing structures, earthquake-resistant design, and heavy infrastructural materials testing.",
-    "cover_image": "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=800&q=80",
-    "isbn": "978-978-882-334-1",
-    "publisher": "Nigerian Society of Engineers Press",
-    "publication_year": 2024,
-    "edition": "3rd Edition",
-    "category": "Civil Engineering",
-    "file_path": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
-    "file_size": "7.1 MB",
-    "status": "published",
-    "uploaded_by": "Admin Librarian",
-    "created_at": "2026-09-01T00:00:00.000Z",
-    "updated_at": "2026-09-01T00:00:00.000Z"
   }
 ]

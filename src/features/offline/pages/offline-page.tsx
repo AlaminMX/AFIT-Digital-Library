@@ -3,6 +3,7 @@ import { Download, Trash2, FileText, BookOpen, WifiOff, ExternalLink } from "luc
 import { Link } from "react-router-dom";
 import { Button } from "@/shared/ui/button";
 import { BookCoverThumbnail } from "@/shared/ui/book-cover-thumbnail";
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 
 interface OfflineResource {
   id: string;
@@ -21,6 +22,7 @@ export function OfflinePage() {
   const [offlineResources, setOfflineResources] = useState<OfflineResource[]>([]);
   const [activePdfUrl, setActivePdfUrl] = useState<string | null>(null);
   const [activeTitle, setActiveTitle] = useState<string | null>(null);
+  const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem("afit_offline_resources");
@@ -39,11 +41,10 @@ export function OfflinePage() {
     localStorage.setItem("afit_offline_resources", JSON.stringify(updated));
   };
 
-  const handleClearAll = () => {
-    if (confirm("Are you sure you want to remove all saved offline resources?")) {
-      setOfflineResources([]);
-      localStorage.removeItem("afit_offline_resources");
-    }
+  const handleConfirmClearAll = () => {
+    setOfflineResources([]);
+    localStorage.removeItem("afit_offline_resources");
+    setIsConfirmClearOpen(false);
   };
 
   return (
@@ -61,7 +62,7 @@ export function OfflinePage() {
           </p>
         </div>
         {offlineResources.length > 0 && (
-          <Button variant="outline" onClick={handleClearAll} className="gap-2 text-destructive hover:bg-destructive/10">
+          <Button variant="outline" onClick={() => setIsConfirmClearOpen(true)} className="gap-2 text-destructive hover:bg-destructive/10">
             <Trash2 aria-hidden="true" className="size-4" /> Clear All Offline Files
           </Button>
         )}
@@ -89,8 +90,8 @@ export function OfflinePage() {
           {offlineResources.map((item) => (
             <div key={item.id} className="flex flex-col justify-between rounded-2xl border border-border bg-card p-5 shadow-sm hover:shadow-md transition-shadow">
               <div>
-                <div className="w-full h-48 bg-muted/30 rounded-xl mb-4 p-3 flex items-center justify-center border border-border/50 overflow-hidden">
-                  <div className="h-full aspect-3/4 max-h-42 rounded shadow-xs overflow-hidden bg-card">
+                <div className="w-full h-64 sm:h-72 bg-muted/30 rounded-xl mb-4 p-3 flex items-center justify-center border border-border/50 overflow-hidden">
+                  <div className="h-full aspect-3/4 max-h-56 sm:max-h-64 rounded shadow-xs overflow-hidden bg-card">
                     <BookCoverThumbnail
                       title={item.title}
                       author={item.author || item.publisher}
@@ -98,7 +99,7 @@ export function OfflinePage() {
                       filePath={item.file_path}
                       category={item.category}
                       aspectRatio="none"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover object-top"
                     />
                   </div>
                 </div>
@@ -172,6 +173,16 @@ export function OfflinePage() {
           </div>
         </div>
       )}
+      {/* Confirmation Dialog for Clearing All Offline Files */}
+      <ConfirmDialog
+        isOpen={isConfirmClearOpen}
+        title="Clear Offline Saved Files?"
+        description="Are you sure you want to remove all saved books and journals from offline cache? You will need to re-download them for offline access."
+        confirmLabel="Clear All Offline Files"
+        cancelLabel="Cancel"
+        onConfirm={handleConfirmClearAll}
+        onCancel={() => setIsConfirmClearOpen(false)}
+      />
     </section>
   );
 }

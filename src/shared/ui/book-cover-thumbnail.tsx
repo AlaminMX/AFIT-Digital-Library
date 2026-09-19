@@ -1,7 +1,12 @@
 import { useState, useEffect } from "react";
 import { BookOpen, Loader2 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
-import { generatePdfThumbnailFromUrl } from "@/lib/pdf-thumbnail";
+import {
+  generatePdfThumbnailFromUrl,
+  getCachedThumbnailSync,
+  getPersistedThumbnail,
+  saveDocumentCoverToServer,
+} from "@/lib/pdf-thumbnail";
 
 interface BookCoverThumbnailProps {
   title: string;
@@ -12,6 +17,8 @@ interface BookCoverThumbnailProps {
   className?: string;
   aspectRatio?: "portrait" | "standard" | "square" | "fill" | "none";
   showBadge?: boolean;
+  documentId?: string;
+  documentType?: "book" | "journal";
 }
 
 export function BookCoverThumbnail({
@@ -22,8 +29,17 @@ export function BookCoverThumbnail({
   category,
   className,
   aspectRatio = "portrait",
+  documentId,
+  documentType = "book",
 }: BookCoverThumbnailProps) {
-  const [imageSrc, setImageSrc] = useState<string | null>(coverImage || null);
+  const [imageSrc, setImageSrc] = useState<string | null>(() => {
+    if (coverImage && coverImage.trim().length > 0) return coverImage;
+    if (filePath) {
+      const syncCached = getCachedThumbnailSync(filePath);
+      if (syncCached) return syncCached;
+    }
+    return null;
+  });
   const [isLoadingPdf, setIsLoadingPdf] = useState(false);
   const [hasError, setHasError] = useState(false);
 
@@ -38,7 +54,7 @@ export function BookCoverThumbnail({
       return;
     }
 
-    // 2. If no cover image exists, but we have a PDF file, extract thumbnail from Page 1 of the PDF
+    // 2. If no cover image exists, but we have a PDF file, check persistent cache first
     const targetPdfUrl = filePath || null;
     const isPdf = Boolean(
       targetPdfUrl &&
@@ -48,22 +64,57 @@ export function BookCoverThumbnail({
     );
 
     if (targetPdfUrl && isPdf) {
-      setIsLoadingPdf(true);
-      setHasError(false);
+      // Check memory cache synchronously
+      const syncMemory = getCachedThumbnailSync(targetPdfUrl);
+      if (syncMemory) {
+        setImageSrc(syncMemory);
+        setIsLoadingPdf(false);
+        setHasError(false);
+        return;
+      }
 
-      generatePdfThumbnailFromUrl(targetPdfUrl, 500)
-        .then((dataUrl) => {
-          if (isMounted) {
-            if (dataUrl) {
-              setImageSrc(dataUrl);
-            }
+      // Check durable IndexedDB storage before any network fetching or canvas rendering
+      getPersistedThumbnail(targetPdfUrl)
+        .then((persisted) => {
+          if (!isMounted) return;
+          if (persisted) {
+            setImageSrc(persisted);
             setIsLoadingPdf(false);
+            setHasError(false);
+            // If document record didn't have cover_image saved on server, sync it now
+            if (documentId && documentType) {
+              saveDocumentCoverToServer(documentId, documentType, persisted).catch(() => {});
+            }
+            return;
           }
+
+          // If not in persistent cache either, extract Page 1 from PDF
+          setIsLoadingPdf(true);
+          setHasError(false);
+
+          generatePdfThumbnailFromUrl(targetPdfUrl, 500)
+            .then((dataUrl) => {
+              if (isMounted) {
+                if (dataUrl) {
+                  setImageSrc(dataUrl);
+                  // Save back to document record in database/json so all visitors have it
+                  if (documentId && documentType) {
+                    saveDocumentCoverToServer(documentId, documentType, dataUrl).catch(() => {});
+                  }
+                }
+                setIsLoadingPdf(false);
+              }
+            })
+            .catch(() => {
+              if (isMounted) {
+                setIsLoadingPdf(false);
+                setHasError(true);
+              }
+            });
         })
         .catch(() => {
           if (isMounted) {
             setIsLoadingPdf(false);
-            setHasError(true);
           }
         });
     } else {
@@ -74,15 +125,13 @@ export function BookCoverThumbnail({
     return () => {
       isMounted = false;
     };
-  }, [coverImage, filePath]);
+  }, [coverImage, filePath, documentId, documentType]);
 
   const isFill = aspectRatio === "fill" || aspectRatio === "none";
   const aspectClass = isFill
     ? "h-full w-full rounded-none border-0 shadow-none"
-    : aspectRatio === "portrait"
+    : aspectRatio === "portrait" || aspectRatio === "square"
     ? "aspect-3/4 rounded-lg border border-border/80 shadow-sm"
-    : aspectRatio === "square"
-    ? "aspect-square rounded-lg border border-border/80 shadow-sm"
     : "aspect-16/10 rounded-lg border border-border/80 shadow-sm";
 
   return (
@@ -99,7 +148,7 @@ export function BookCoverThumbnail({
           <img
             src={imageSrc}
             alt={`Cover for ${title}`}
-            className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-102"
+            className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-102"
             onError={() => setHasError(true)}
             loading="lazy"
           />

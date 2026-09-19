@@ -55,27 +55,17 @@ export function DepartmentPage() {
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-20">
-      <div className="mb-8 flex flex-wrap items-center gap-3">
+      <div className="mb-8 flex items-center">
         <Link
-          id="department-back-home-btn"
-          to="/"
+          id="department-back-btn"
+          to="/departments"
           className={cn(
             buttonVariants({ variant: "outline", size: "sm" }),
             "gap-2 inline-flex items-center text-xs font-semibold shadow-2xs hover:bg-muted transition-colors"
           )}
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
-          <span>Back to Home</span>
-        </Link>
-        <Link
-          id="department-back-departments-btn"
-          to="/departments"
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "sm" }),
-            "gap-1 text-xs text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <span>All Departments</span>
+          <span>Back</span>
         </Link>
       </div>
 
