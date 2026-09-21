@@ -8,7 +8,7 @@ import {
   Layers,
 } from "lucide-react";
 import { useEffect, useState, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { getDepartments, type Department } from "@/lib/supabase/queries/departments";
 import { getAllBooks, getAllJournals, type Book, type Journal } from "@/lib/supabase/queries/library";
@@ -397,11 +397,36 @@ function DepartmentCard({
   className?: string;
 }) {
   const accent = department.color || DEFAULT_ACCENT;
+  const navigate = useNavigate();
+
+  const handleTileClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // If user clicked inside an inner sub-action button (like Books or Journals count link), do not override that specific link
+    const target = e.target as HTMLElement;
+    if (target.closest("[data-sub-action]")) {
+      return;
+    }
+    navigate(`/departments/${department.slug}`);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      const target = e.target as HTMLElement;
+      if (!target.closest("[data-sub-action]")) {
+        e.preventDefault();
+        navigate(`/departments/${department.slug}`);
+      }
+    }
+  };
 
   return (
     <div
+      role="link"
+      tabIndex={0}
+      onClick={handleTileClick}
+      onKeyDown={handleKeyDown}
+      aria-label={`Open ${department.name} department`}
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm transition-all duration-300 hover:border-primary/60 hover:shadow-xl",
+        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm transition-all duration-300 hover:border-primary/60 hover:shadow-xl cursor-pointer select-none sm:select-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary",
         className || "min-h-[340px]"
       )}
       style={{ "--accent": accent } as React.CSSProperties}
@@ -453,11 +478,11 @@ function DepartmentCard({
 
       {/* Content Area */}
       <div className="relative z-10 p-6 pt-4 flex-1 flex flex-col justify-end">
-        <Link to={`/departments/${department.slug}`} className="block group-hover:underline-offset-2">
+        <div className="block">
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white font-serif tracking-tight group-hover:text-sky-300 transition-colors leading-snug">
             {department.name}
           </h2>
-        </Link>
+        </div>
         {department.description && (
           <p className="mt-2.5 text-sm sm:text-base leading-relaxed text-white/80 line-clamp-2 font-sans">
             {department.description}
@@ -466,24 +491,25 @@ function DepartmentCard({
 
         {/* Action Row */}
         <div className="mt-6 pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-3">
-          <Link
-            to={`/departments/${department.slug}`}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-white group-hover:text-sky-300 transition-colors"
-          >
+          <div className="inline-flex items-center gap-2 text-sm font-semibold text-white group-hover:text-sky-300 transition-colors">
             <span>Explore Department</span>
             <ArrowRight aria-hidden="true" className="size-4 transition-transform group-hover:translate-x-1.5" />
-          </Link>
+          </div>
 
           <div className="flex items-center gap-2">
             <Link
               to={`/departments/${department.slug}/books`}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 hover:text-white transition-colors border border-white/10"
+              data-sub-action="true"
+              onClick={(e) => e.stopPropagation()}
+              className="relative z-20 px-2.5 py-1 rounded-md text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 hover:text-white transition-colors border border-white/10"
             >
               Books ({bookCount})
             </Link>
             <Link
               to={`/departments/${department.slug}/journals`}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 hover:text-white transition-colors border border-white/10"
+              data-sub-action="true"
+              onClick={(e) => e.stopPropagation()}
+              className="relative z-20 px-2.5 py-1 rounded-md text-xs font-medium text-white/90 bg-white/15 hover:bg-white/25 hover:text-white transition-colors border border-white/10"
             >
               Journals ({journalCount})
             </Link>
