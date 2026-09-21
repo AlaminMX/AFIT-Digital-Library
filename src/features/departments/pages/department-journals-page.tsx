@@ -12,6 +12,7 @@ import {
   Maximize2,
   Maximize,
   Minimize2,
+  User,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
