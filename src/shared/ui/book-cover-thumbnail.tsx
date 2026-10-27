@@ -10,7 +10,7 @@ import {
 
 interface BookCoverThumbnailProps {
   title: string;
-  author?: string;
+  author?: string | null;
   coverImage?: string | null;
   filePath?: string | null;
   category?: string | null;
