@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for the Academic Departments loading animation and smooth state transitions in the AFIT Admin Dashboard. Defines skeleton card layout, search-debounce transitions, and guarded empty-state rendering.",
+  "updatedAt":  "2026-10-25T08:18:06.551512419Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

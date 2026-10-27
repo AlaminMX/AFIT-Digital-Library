@@ -42,6 +42,12 @@ app.use(cookieParser());
 ensureStorageDirs();
 app.use("/uploads", express.static(UPLOADS_DIR));
 
+// Serve local PDF.js standard fonts and CMaps without external CDN dependencies
+const PDFJS_FONTS_DIR = path.join(process.cwd(), "public", "pdfjs", "standard_fonts");
+const PDFJS_CMAPS_DIR = path.join(process.cwd(), "public", "pdfjs", "cmaps");
+app.use("/pdfjs/standard_fonts", express.static(PDFJS_FONTS_DIR));
+app.use("/pdfjs/cmaps", express.static(PDFJS_CMAPS_DIR));
+
 // Initialize local JSON fallback files if missing
 readJsonFile("departments.json", DEFAULT_DEPARTMENTS);
 readJsonFile("books.json", DEFAULT_BOOKS);

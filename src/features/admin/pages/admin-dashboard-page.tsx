@@ -26,7 +26,7 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useEffect, useState, useRef, useMemo, useDeferredValue } from "react";
 
 import { type Department } from "@/lib/supabase/queries/departments";
 import { type Book, type Journal } from "@/lib/supabase/queries/library";
@@ -67,6 +67,47 @@ const DEFAULT_STATS: InstitutionalStats = {
   researchCitations: '98%',
 };
 
+function DepartmentSkeletonGrid() {
+  const accentColors = [
+    "#1d4ed8", // AFIT Blue
+    "#059669", // Emerald
+    "#d97706", // Amber
+    "#7c3aed", // Violet
+    "#dc2626", // Red
+    "#0891b2", // Cyan
+  ];
+
+  return (
+    <div
+      role="status"
+      aria-label="Loading academic departments..."
+      className="grid grid-cols-2 gap-3 sm:gap-6 animate-pulse"
+    >
+      {accentColors.map((color, idx) => (
+        <div
+          key={idx}
+          className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-5 sm:p-7 shadow-2xs min-h-[130px] sm:min-h-[150px]"
+          style={{ borderTop: `4px solid ${color}` }}
+        >
+          <div className="space-y-2.5">
+            <div
+              className="h-5 sm:h-6 bg-muted rounded-lg"
+              style={{ width: idx % 3 === 0 ? "84%" : idx % 3 === 1 ? "68%" : "76%" }}
+            />
+            {idx % 2 === 1 && (
+              <div className="h-4 sm:h-5 bg-muted/60 rounded-lg w-1/2" />
+            )}
+          </div>
+          <div className="flex items-center justify-end pt-3 mt-3 border-t border-border/50">
+            <div className="h-3.5 w-14 bg-muted/60 rounded-md" />
+          </div>
+        </div>
+      ))}
+      <span className="sr-only">Loading academic departments...</span>
+    </div>
+  );
+}
+
 export function AdminDashboardPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
@@ -98,7 +139,10 @@ export function AdminDashboardPage() {
   }, []);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | null>(null);
   const [deptSearchQuery, setDeptSearchQuery] = useState("");
+  const deferredDeptSearch = useDeferredValue(deptSearchQuery);
+  const isFiltering = deptSearchQuery !== deferredDeptSearch;
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [isLoadingDepartments, setIsLoadingDepartments] = useState(true);
   const [books, setBooks] = useState<Book[]>([]);
   const [journals, setJournals] = useState<Journal[]>([]);
 
@@ -278,7 +322,10 @@ export function AdminDashboardPage() {
   } | null>(null);
   const batchJournalAbortRef = useRef<AbortController | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (showSkeleton = true) => {
+    if (showSkeleton) {
+      setIsLoadingDepartments(true);
+    }
     try {
       const [depts, bks, jrns, stats] = await Promise.all([
         fetchAdminDepartments(),
@@ -296,6 +343,10 @@ export function AdminDashboardPage() {
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to load CMS data.");
+    } finally {
+      if (showSkeleton) {
+        setIsLoadingDepartments(false);
+      }
     }
   };
 
@@ -425,15 +476,15 @@ export function AdminDashboardPage() {
   };
 
   const filteredDepartments = useMemo(() => {
-    if (!deptSearchQuery.trim()) return departments;
-    const q = deptSearchQuery.toLowerCase();
+    if (!deferredDeptSearch.trim()) return departments;
+    const q = deferredDeptSearch.toLowerCase();
     return departments.filter(
       (d) =>
         d.name.toLowerCase().includes(q) ||
         d.slug.toLowerCase().includes(q) ||
         (d.description && d.description.toLowerCase().includes(q))
     );
-  }, [departments, deptSearchQuery]);
+  }, [departments, deferredDeptSearch]);
 
   const selectedDepartment = useMemo(() => {
     return departments.find((d) => d.id === selectedDepartmentId) || null;
@@ -1941,6 +1992,17 @@ export function AdminDashboardPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 text-xs border-primary/30 text-primary hover:bg-primary/10"
+                  onClick={() => loadData(true)}
+                  disabled={isLoadingDepartments}
+                  title="Refresh academic departments"
+                >
+                  <RefreshCw aria-hidden="true" className={`size-3.5 ${isLoadingDepartments ? "animate-spin text-primary" : ""}`} />
+                  <span className="hidden sm:inline">{isLoadingDepartments ? "Refreshing..." : "Refresh"}</span>
+                </Button>
                 <Button className="gap-2" onClick={openCreateDept}>
                   <Plus aria-hidden="true" className="size-4" /> Add Department
                 </Button>
@@ -1950,7 +2012,11 @@ export function AdminDashboardPage() {
             {/* Department Search & Filter Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card p-3 rounded-2xl border border-border shadow-2xs">
               <div className="relative flex-1 max-w-md">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                {isFiltering ? (
+                  <Loader2 aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-primary animate-spin" />
+                ) : (
+                  <Search aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                )}
                 <input
                   type="text"
                   placeholder="Search departments by name or slug..."
@@ -1962,13 +2028,24 @@ export function AdminDashboardPage() {
                   <button
                     onClick={() => setDeptSearchQuery("")}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs"
+                    aria-label="Clear department filter"
                   >
                     <X className="size-3.5" />
                   </button>
                 )}
               </div>
               <div className="text-xs text-muted-foreground font-medium px-2">
-                Showing {filteredDepartments.length} of {departments.length} departments (2 per row)
+                {isLoadingDepartments ? (
+                  <span className="inline-flex items-center gap-1.5 text-primary">
+                    <Loader2 className="size-3.5 animate-spin" /> Loading departments...
+                  </span>
+                ) : isFiltering ? (
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <Loader2 className="size-3 animate-spin text-primary" /> Filtering catalog...
+                  </span>
+                ) : (
+                  <>Showing {filteredDepartments.length} of {departments.length} departments (2 per row)</>
+                )}
               </div>
             </div>
 
@@ -2056,39 +2133,51 @@ export function AdminDashboardPage() {
               </div>
             )}
 
-            {/* TILES: TWO DEPARTMENTS PER ROW (EVEN ON MOBILE) */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-6">
-              {filteredDepartments.map((dept) => {
-                const accentColor = dept.color || "#1d4ed8";
+            {/* SKELETON LOADING STATE OR TILES */}
+            {isLoadingDepartments ? (
+              <DepartmentSkeletonGrid />
+            ) : (
+              <>
+                {/* TILES: TWO DEPARTMENTS PER ROW (EVEN ON MOBILE) */}
+                <div
+                  className={`grid grid-cols-2 gap-3 sm:gap-6 transition-opacity duration-200 ${
+                    isFiltering ? "opacity-60" : "opacity-100"
+                  }`}
+                >
+                  {filteredDepartments.map((dept) => {
+                    const accentColor = dept.color || "#1d4ed8";
 
-                return (
-                  <div
-                    key={dept.id}
-                    onClick={() => setSelectedDepartmentId(dept.id)}
-                    className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-5 sm:p-7 shadow-2xs hover:shadow-xl hover:border-primary/60 transition-all duration-300 cursor-pointer text-left min-h-[130px] sm:min-h-[150px]"
-                    style={{ borderTop: `4px solid ${accentColor}` }}
-                  >
-                    <div>
-                      <h3 className="text-base sm:text-xl font-bold font-serif text-foreground group-hover:text-primary transition-colors leading-snug">
-                        {dept.name}
-                      </h3>
-                    </div>
-                    <div className="flex items-center justify-end pt-3 mt-3 border-t border-border/50 text-xs text-muted-foreground">
-                      <span className="text-primary font-sans font-semibold group-hover:underline">Open →</span>
-                    </div>
+                    return (
+                      <div
+                        key={dept.id}
+                        onClick={() => setSelectedDepartmentId(dept.id)}
+                        className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-5 sm:p-7 shadow-2xs hover:shadow-xl hover:border-primary/60 transition-all duration-300 cursor-pointer text-left min-h-[130px] sm:min-h-[150px]"
+                        style={{ borderTop: `4px solid ${accentColor}` }}
+                      >
+                        <div>
+                          <h3 className="text-base sm:text-xl font-bold font-serif text-foreground group-hover:text-primary transition-colors leading-snug">
+                            {dept.name}
+                          </h3>
+                        </div>
+                        <div className="flex items-center justify-end pt-3 mt-3 border-t border-border/50 text-xs text-muted-foreground">
+                          <span className="text-primary font-sans font-semibold group-hover:underline">Open →</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* EMPTY FILTER STATE - ONLY DISPLAYED WHEN SETTLED AND EMPTY */}
+                {!isFiltering && filteredDepartments.length === 0 && (
+                  <div className="rounded-2xl border border-dashed border-border bg-card p-12 text-center animate-in fade-in duration-200">
+                    <p className="text-sm font-medium text-foreground">No departments match your filter.</p>
+                    <p className="text-xs text-muted-foreground mt-1">Try searching for a different name or add a new department.</p>
+                    <Button variant="secondary" size="sm" className="mt-4 gap-2" onClick={() => setDeptSearchQuery("")}>
+                      Reset Filter
+                    </Button>
                   </div>
-                );
-              })}
-            </div>
-
-            {filteredDepartments.length === 0 && (
-              <div className="rounded-2xl border border-dashed border-border bg-card p-12 text-center">
-                <p className="text-sm font-medium text-foreground">No departments match your filter.</p>
-                <p className="text-xs text-muted-foreground mt-1">Try searching for a different name or add a new department.</p>
-                <Button variant="secondary" size="sm" className="mt-4 gap-2" onClick={() => setDeptSearchQuery("")}>
-                  Reset Filter
-                </Button>
-              </div>
+                )}
+              </>
             )}
           </div>
         )

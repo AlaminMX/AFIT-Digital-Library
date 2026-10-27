@@ -164,6 +164,20 @@ export async function generatePdfThumbnailFromFile(
   return await generatePdfThumbnailFromArrayBuffer(arrayBuffer, targetWidth, safeFilename);
 }
 
+const getStandardFontDataUrl = () => {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/pdfjs/standard_fonts/`;
+  }
+  return "/pdfjs/standard_fonts/";
+};
+
+const getCMapUrl = () => {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/pdfjs/cmaps/`;
+  }
+  return "/pdfjs/cmaps/";
+};
+
 /**
  * Generates a thumbnail of Page 1 from an ArrayBuffer of a PDF
  */
@@ -172,8 +186,8 @@ export async function generatePdfThumbnailFromArrayBuffer(
   targetWidth = 600,
   filename = "cover.jpg"
 ): Promise<PdfThumbnailResult> {
-  const standardFontDataUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
-  const cMapUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
+  const standardFontDataUrl = getStandardFontDataUrl();
+  const cMapUrl = getCMapUrl();
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(arrayBuffer),
     standardFontDataUrl,
@@ -258,8 +272,8 @@ export async function generatePdfThumbnailFromUrl(
   }
 
   const renderFromUrl = async (url: string) => {
-    const standardFontDataUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
-    const cMapUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
+    const standardFontDataUrl = getStandardFontDataUrl();
+    const cMapUrl = getCMapUrl();
     const loadingTask = pdfjsLib.getDocument({
       url,
       standardFontDataUrl,

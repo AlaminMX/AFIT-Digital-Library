@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "node -e \"const fs=require('fs'); fs.mkdirSync('./public/pdfjs/standard_fonts', {recursive:true}); fs.cpSync('./node_modules/pdfjs-dist/standard_fonts', './public/pdfjs/standard_fonts', {recursive:true}); fs.mkdirSync('./public/pdfjs/cmaps', {recursive:true}); fs.cpSync('./node_modules/pdfjs-dist/cmaps', './public/pdfjs/cmaps', {recursive:true});\" && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "lint": "eslint .",
     "preview": "vite preview"

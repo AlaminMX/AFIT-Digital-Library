@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import mammoth from "mammoth";
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } from "docx";
@@ -101,13 +103,27 @@ function sanitizeForWinAnsi(text: string): string {
 export async function extractPdfText(buffer: Buffer, maxPages = 3): Promise<string> {
   try {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    const standardFontDataUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/";
-    const cMapUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/";
+    const localFontsPath = path.resolve(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + path.sep;
+    const localCmapsPath = path.resolve(process.cwd(), "node_modules/pdfjs-dist/cmaps") + path.sep;
+    const publicFontsPath = path.resolve(process.cwd(), "public/pdfjs/standard_fonts") + path.sep;
+    const publicCmapsPath = path.resolve(process.cwd(), "public/pdfjs/cmaps") + path.sep;
+
+    const standardFontDataUrl = fs.existsSync(localFontsPath)
+      ? localFontsPath
+      : fs.existsSync(publicFontsPath)
+      ? publicFontsPath
+      : undefined;
+
+    const cMapUrl = fs.existsSync(localCmapsPath)
+      ? localCmapsPath
+      : fs.existsSync(publicCmapsPath)
+      ? publicCmapsPath
+      : undefined;
+
     const doc = await pdfjs.getDocument({
       data: new Uint8Array(buffer),
-      standardFontDataUrl,
-      cMapUrl,
-      cMapPacked: true,
+      ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
+      ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
       disableFontFace: true,
     }).promise;
     const pagesToRead = Math.min(doc.numPages, maxPages);
