@@ -318,9 +318,14 @@ export function DepartmentDetailView({
     }
     setIsGeneratingBookAbstract(true);
     try {
-      const result = await generateAdminAbstract(bookTitle, department.name, bookAuthor);
-      if (result.abstract) {
-        setBookDesc(result.abstract);
+      const abstract = await generateAdminAbstract({
+        title: bookTitle,
+        author: bookAuthor,
+        department: department.name,
+        type: "book",
+      });
+      if (abstract) {
+        setBookDesc(abstract);
         flashSuccess("Academic summary generated.");
       }
     } catch (err: unknown) {
@@ -500,9 +505,14 @@ export function DepartmentDetailView({
     }
     setIsGeneratingJournalAbstract(true);
     try {
-      const result = await generateAdminAbstract(journalTitle, department.name, journalPublisher);
-      if (result.abstract) {
-        setJournalDesc(result.abstract);
+      const abstract = await generateAdminAbstract({
+        title: journalTitle,
+        author: journalPublisher,
+        department: department.name,
+        type: "journal",
+      });
+      if (abstract) {
+        setJournalDesc(abstract);
         flashSuccess("Journal research overview generated.");
       }
     } catch (err: unknown) {
@@ -631,7 +641,7 @@ export function DepartmentDetailView({
             file_path: docMeta.url,
             file_size: docMeta.file_size || `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
             cover_image: coverImageUrl,
-            publication_year: yearToUse,
+            publication_year: Number(yearToUse) || new Date().getFullYear(),
             publisher: docMeta.suggested_publisher || "AFIT Academic Press",
             edition: "1st Edition",
             status: "published",
