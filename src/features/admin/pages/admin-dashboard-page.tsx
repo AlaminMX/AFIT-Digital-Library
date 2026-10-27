@@ -116,7 +116,7 @@ export function AdminDashboardPage() {
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'departments' | 'carousel' | 'stats'>('departments');
+  const [activeTab, setActiveTab] = useState<'overview' | 'departments' | 'carousel' | 'stats' | 'books' | 'journals'>('departments');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return document.documentElement.classList.contains('dark') || localStorage.getItem('theme') === 'dark';
@@ -201,13 +201,15 @@ export function AdminDashboardPage() {
     setIsReconciling(true);
     setActionError(null);
     try {
-      const result = await reconcileStorageBucket({ force_regenerate: forceRegenerate });
+      const result = await reconcileStorageBucket(forceRegenerate);
       await loadData();
-      const updatedCount = result.updatedItems?.length || 0;
-      if (result.addedBooks > 0 || result.addedJournals > 0 || updatedCount > 0) {
-        flashSuccess(`Storage reconciled! Added ${result.addedBooks} book(s), ${result.addedJournals} journal(s), and regenerated ${updatedCount} document title(s).`);
+      const updatedCount = result.updatedCount ?? result.updated?.length ?? 0;
+      const addedBooks = result.items.filter((i) => i.type === 'book').length;
+      const addedJournals = result.items.filter((i) => i.type === 'journal').length;
+      if (addedBooks > 0 || addedJournals > 0 || updatedCount > 0) {
+        flashSuccess(`Storage reconciled! Added ${addedBooks} book(s), ${addedJournals} journal(s), and regenerated ${updatedCount} document title(s).`);
       } else {
-        flashSuccess(`Bucket scan complete. All ${result.scannedFiles} documents in bucket are already synchronized with the catalog.`);
+        flashSuccess('Bucket scan complete. All documents in the bucket are already synchronized with the catalog.');
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to reconcile storage bucket.");
@@ -509,7 +511,7 @@ export function AdminDashboardPage() {
   const openEditBook = (bk: Book) => {
     setEditingBook(bk);
     setNewBookTitle(bk.title);
-    setNewBookAuthor(bk.author);
+    setNewBookAuthor(bk.author || "");
     setNewBookDeptId(bk.department_id || departments[0]?.id || "");
     setNewBookDesc(bk.description || "");
     setNewBookFile(null);
@@ -725,7 +727,7 @@ export function AdminDashboardPage() {
     setActionError(null);
 
     try {
-      let fileFields: { file_path: string; file_size: string } | undefined;
+      let fileFields: { file_path: string | null; file_size: string | null } | undefined;
       let finalCoverImage = editingBook?.cover_image || null;
 
       // If a new thumbnail file was generated from PDF, upload it
@@ -1240,7 +1242,7 @@ export function AdminDashboardPage() {
     setActionError(null);
 
     try {
-      let fileFields: { file_path: string; file_size: string } | undefined;
+      let fileFields: { file_path: string | null; file_size: string | null } | undefined;
       let finalCoverImage = editingJournal?.cover_image || null;
 
       // If a new thumbnail was generated
@@ -2195,7 +2197,7 @@ export function AdminDashboardPage() {
               <Button
                 variant="outline"
                 className="gap-2 border-primary/30 text-primary hover:bg-primary/10"
-                onClick={handleReconcileBucket}
+                onClick={() => handleReconcileBucket(false)}
                 disabled={isReconciling}
                 title="Scan storage bucket for any unlinked files"
               >
@@ -2681,7 +2683,7 @@ export function AdminDashboardPage() {
               <Button
                 variant="outline"
                 className="gap-2 border-primary/30 text-primary hover:bg-primary/10"
-                onClick={handleReconcileBucket}
+                onClick={() => handleReconcileBucket(false)}
                 disabled={isReconciling}
                 title="Scan storage bucket for any unlinked files"
               >
