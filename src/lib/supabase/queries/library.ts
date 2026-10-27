@@ -4,7 +4,7 @@ export type Book = {
   id: string;
   department_id: string;
   title: string;
-  author: string;
+  author: string | null;
   description: string | null;
   cover_image: string | null;
   isbn: string | null;
