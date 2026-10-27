@@ -101,7 +101,7 @@ export function DepartmentBooksPage() {
   };
 
   const filteredBooks = books
-    ? books.filter(b => b.title.toLowerCase().includes(searchQuery.toLowerCase()) || b.author.toLowerCase().includes(searchQuery.toLowerCase()) || (b.category && b.category.toLowerCase().includes(searchQuery.toLowerCase())))
+    ? books.filter(b => b.title.toLowerCase().includes(searchQuery.toLowerCase()) || (b.author || "").toLowerCase().includes(searchQuery.toLowerCase()) || (b.category && b.category.toLowerCase().includes(searchQuery.toLowerCase())))
     : null;
 
   if (!department) {
