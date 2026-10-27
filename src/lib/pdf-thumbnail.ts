@@ -220,6 +220,7 @@ export async function generatePdfThumbnailFromArrayBuffer(
 
   // Render PDF page into canvas
   const renderContext = {
+    canvas,
     canvasContext: context,
     viewport: viewport,
   };
@@ -299,6 +300,7 @@ export async function generatePdfThumbnailFromUrl(
     context.fillRect(0, 0, canvas.width, canvas.height);
 
     await page.render({
+      canvas,
       canvasContext: context,
       viewport: viewport,
     }).promise;
