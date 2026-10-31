@@ -1,5 +1,5 @@
 -- Faculty and department catalogue used by the public landing page.
-create table public.faculties (
+create table if not exists public.faculties (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   slug text not null unique,
@@ -10,7 +10,7 @@ create table public.faculties (
   updated_at timestamptz not null default timezone('utc', now())
 );
 
-create table public.departments (
+create table if not exists public.departments (
   id uuid primary key default gen_random_uuid(),
   faculty_id uuid not null references public.faculties(id) on delete cascade,
   name text not null,
@@ -22,7 +22,7 @@ create table public.departments (
   updated_at timestamptz not null default timezone('utc', now())
 );
 
-create index departments_faculty_id_display_order_idx
+create index if not exists departments_faculty_id_display_order_idx
   on public.departments (faculty_id, display_order);
 
 create or replace function public.set_updated_at()
@@ -35,10 +35,12 @@ begin
 end;
 $$;
 
+drop trigger if exists faculties_set_updated_at on public.faculties;
 create trigger faculties_set_updated_at
 before update on public.faculties
 for each row execute function public.set_updated_at();
 
+drop trigger if exists departments_set_updated_at on public.departments;
 create trigger departments_set_updated_at
 before update on public.departments
 for each row execute function public.set_updated_at();
@@ -46,12 +48,14 @@ for each row execute function public.set_updated_at();
 alter table public.faculties enable row level security;
 alter table public.departments enable row level security;
 
+drop policy if exists "Anonymous users can read visible faculties" on public.faculties;
 create policy "Anonymous users can read visible faculties"
 on public.faculties
 for select
 to anon
 using (is_visible = true);
 
+drop policy if exists "Anonymous users can read visible departments" on public.departments;
 create policy "Anonymous users can read visible departments"
 on public.departments
 for select
@@ -65,7 +69,8 @@ values
   ('a1000000-0000-4000-8000-000000000002', 'Faculty of Computing and Informatics', 'computing-and-informatics', 'Placeholder faculty for computing programmes.', 2),
   ('a1000000-0000-4000-8000-000000000003', 'Faculty of Science', 'science', 'Placeholder faculty for science programmes.', 3),
   ('a1000000-0000-4000-8000-000000000004', 'Faculty of Business and Management', 'business-and-management', 'Placeholder faculty for management programmes.', 4),
-  ('a1000000-0000-4000-8000-000000000005', 'Faculty of Social Sciences', 'social-sciences', 'Placeholder faculty for social science programmes.', 5);
+  ('a1000000-0000-4000-8000-000000000005', 'Faculty of Social Sciences', 'social-sciences', 'Placeholder faculty for social science programmes.', 5)
+on conflict (id) do nothing;
 
 insert into public.departments (faculty_id, name, slug, description, display_order)
 values
@@ -78,4 +83,5 @@ values
   ('a1000000-0000-4000-8000-000000000004', 'Department of Accounting', 'accounting', 'Placeholder department.', 1),
   ('a1000000-0000-4000-8000-000000000004', 'Department of Business Administration', 'business-administration', 'Placeholder department.', 2),
   ('a1000000-0000-4000-8000-000000000005', 'Department of Economics', 'economics', 'Placeholder department.', 1),
-  ('a1000000-0000-4000-8000-000000000005', 'Department of Sociology', 'sociology', 'Placeholder department.', 2);
+  ('a1000000-0000-4000-8000-000000000005', 'Department of Sociology', 'sociology', 'Placeholder department.', 2)
+on conflict (id) do nothing;
