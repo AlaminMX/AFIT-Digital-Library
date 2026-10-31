@@ -101,6 +101,7 @@ function sanitizeForWinAnsi(text: string): string {
  * Fast PDF text extractor using pdfjs-dist legacy build for Node.js
  */
 export async function extractPdfText(buffer: Buffer, maxPages = 3): Promise<string> {
+  let doc: { numPages: number; getPage: (n: number) => Promise<{ getTextContent: () => Promise<{ items: unknown[] }> }>; destroy?: () => Promise<void> } | null = null;
   try {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const localFontsPath = path.resolve(process.cwd(), "node_modules/pdfjs-dist/standard_fonts") + path.sep;
@@ -120,19 +121,29 @@ export async function extractPdfText(buffer: Buffer, maxPages = 3): Promise<stri
       ? publicCmapsPath
       : undefined;
 
-    const doc = await pdfjs.getDocument({
+    const loadingTask = pdfjs.getDocument({
       data: new Uint8Array(buffer),
       ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
       ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
       disableFontFace: true,
-    }).promise;
+    });
+
+    let timer: ReturnType<typeof setTimeout>;
+    doc = await Promise.race([
+      loadingTask.promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("PDF text extraction timed out")), 6000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+
+    if (!doc) return "";
     const pagesToRead = Math.min(doc.numPages, maxPages);
     let fullText = "";
     for (let i = 1; i <= pagesToRead; i++) {
       const page = await doc.getPage(i);
       const textContent = await page.getTextContent();
       const pageStr = textContent.items
-        .map((item) => ("str" in item ? String((item as { str: string }).str) : ""))
+        .map((item) => ("str" in (item as { str: string }) ? String((item as { str: string }).str) : ""))
         .join(" ");
       fullText += pageStr + "\n";
       if (fullText.length > 4500) break;
@@ -141,6 +152,14 @@ export async function extractPdfText(buffer: Buffer, maxPages = 3): Promise<stri
   } catch (err) {
     console.warn("PDF text extraction note:", err);
     return "";
+  } finally {
+    try {
+      if (doc?.destroy) {
+        await doc.destroy();
+      }
+    } catch {
+      // Ignore cleanup error
+    }
   }
 }
 
@@ -739,7 +758,7 @@ Respond ONLY with valid JSON conforming to this schema:
       config: {
         responseMimeType: "application/json",
       },
-      timeoutMs: 10000,
+      timeoutMs: 5000,
     });
 
     const responseText = response?.text?.trim();

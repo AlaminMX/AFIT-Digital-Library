@@ -16,6 +16,7 @@ import {
   Save,
   Loader2,
   FolderUp,
+  AlertCircle,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Department } from "@/lib/supabase/queries/departments";
@@ -600,30 +601,75 @@ export function DepartmentDetailView({
   // --- UNIFIED DIRECT UPLOAD (BULK & INDIVIDUAL COMBINED) ---
   const [isProcessingUpload, setIsProcessingUpload] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
+  const [uploadProgressPercent, setUploadProgressPercent] = useState<number | null>(null);
+  const [uploadBatchSummary, setUploadBatchSummary] = useState<{
+    targetType: "book" | "journal";
+    total: number;
+    success: number;
+    failed: Array<{ name: string; reason: string }>;
+  } | null>(null);
+  const uploadAbortRef = React.useRef<AbortController | null>(null);
+
+  const cancelDirectUpload = () => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setIsProcessingUpload(false);
+    setUploadProgressText(null);
+    setUploadProgressPercent(null);
+    flashError("Bulk upload was stopped by administrator.");
+  };
 
   const handleDirectUploadFiles = async (fileList: FileList | File[] | null, targetType: "book" | "journal") => {
     if (!fileList || (fileList instanceof FileList && fileList.length === 0) || (Array.isArray(fileList) && fileList.length === 0)) return;
     const files = Array.from(fileList);
     setIsProcessingUpload(true);
+    setUploadBatchSummary(null);
+
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
     let successCount = 0;
+    const failedFiles: Array<{ name: string; reason: string }> = [];
 
-    try {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        setUploadProgressText(`Processing ${i + 1} of ${files.length}: "${file.name}" (Extracting metadata & generating cover)...`);
+    for (let i = 0; i < files.length; i++) {
+      if (controller.signal.aborted) {
+        break;
+      }
 
-        // 1. Upload document file & extract metadata
-        const docMeta = await uploadLibraryDocument(file);
+      const file = files[i];
+      setUploadProgressPercent(Math.round((i / files.length) * 100));
+      setUploadProgressText(`Uploading ${i + 1} of ${files.length}: "${file.name}"...`);
 
-        // 2. Generate cover thumbnail if PDF
+      try {
+        // 1. Upload document file & extract metadata with signal & progress
+        const docMeta = await uploadLibraryDocument(file, {
+          signal: controller.signal,
+          onProgress: (info) => {
+            const overallPercent = Math.min(
+              99,
+              Math.round((i / files.length) * 100 + (info.percent / files.length))
+            );
+            setUploadProgressPercent(overallPercent);
+            setUploadProgressText(
+              info.percent >= 98
+                ? `Standardizing & extracting metadata for "${file.name}" (${i + 1}/${files.length})...`
+                : `Uploading "${file.name}" (${info.percent}% - ${i + 1}/${files.length})...`
+            );
+          },
+        });
+
+        // 2. Generate cover thumbnail if PDF with error fallback
         let coverImageUrl: string | undefined = undefined;
         if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
           try {
+            setUploadProgressText(`Extracting cover thumbnail for "${file.name}" (${i + 1}/${files.length})...`);
             const thumb = await generatePdfThumbnailFromFile(file, 480);
             const uploadedThumb = await uploadGeneratedPdfThumbnail(thumb.file);
             coverImageUrl = uploadedThumb || thumb.dataUrl;
-          } catch {
-            // Non-blocking thumbnail error
+          } catch (thumbErr) {
+            console.warn(`Could not generate thumbnail for "${file.name}":`, thumbErr);
           }
         }
 
@@ -663,16 +709,41 @@ export function DepartmentDetailView({
             status: "published",
           });
         }
-        successCount++;
-      }
 
+        successCount++;
+      } catch (err: unknown) {
+        if (controller.signal.aborted || (err as { name?: string })?.name === "AbortError") {
+          break;
+        }
+        const errorMsg = err instanceof Error ? err.message : "Upload processing failed";
+        console.error(`Failed to process "${file.name}":`, err);
+        failedFiles.push({ name: file.name, reason: errorMsg });
+      }
+    }
+
+    uploadAbortRef.current = null;
+    setIsProcessingUpload(false);
+    setUploadProgressText(null);
+    setUploadProgressPercent(null);
+
+    if (successCount > 0) {
       await onRefresh();
-      flashSuccess(`Document uploaded successfully! Cataloged ${successCount} ${targetType === "book" ? "book(s)" : "journal(s)"} with cover page & metadata.`);
-    } catch (err: unknown) {
-      flashError((err as Error).message || "Failed to process upload.");
-    } finally {
-      setIsProcessingUpload(false);
-      setUploadProgressText(null);
+    }
+
+    if (failedFiles.length > 0) {
+      setUploadBatchSummary({
+        targetType,
+        total: files.length,
+        success: successCount,
+        failed: failedFiles,
+      });
+      if (successCount > 0) {
+        flashSuccess(`Cataloged ${successCount} of ${files.length} documents. Review ${failedFiles.length} item(s) that encountered issues below.`);
+      } else {
+        flashError(`All ${files.length} document(s) encountered issues during upload. Review details below.`);
+      }
+    } else if (successCount > 0) {
+      flashSuccess(`Successfully cataloged all ${successCount} ${targetType === "book" ? "book(s)" : "journal(s)"} with cover page & metadata!`);
     }
   };
 
@@ -805,14 +876,78 @@ export function DepartmentDetailView({
               Drag & Drop Single or Multiple Textbooks Here
             </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-              Drop one or multiple files to upload instantly under <strong className="text-foreground">{department.name}</strong> as Books. Automatically generates cover page, thumbnail, and metadata.
+              Drop one or multiple files to upload instantly under <strong className="text-foreground">{department.name}</strong> as Books. Automatically extracts metadata and generates cover pages. Recommended under 4.5MB per document.
             </p>
+
             {isProcessingUpload && uploadProgressText && (
-              <div className="mt-3 p-3 bg-primary/10 rounded-xl text-xs font-medium text-primary flex items-center justify-center gap-2">
-                <Loader2 className="size-4 animate-spin shrink-0" />
-                <span>{uploadProgressText}</span>
+              <div className="mt-4 p-4 bg-primary/10 rounded-2xl text-xs font-medium text-primary max-w-lg mx-auto border border-primary/20 space-y-2.5" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 overflow-hidden">
+                    <Loader2 className="size-4 animate-spin shrink-0 text-primary" />
+                    <span className="font-semibold truncate">{uploadProgressText}</span>
+                  </div>
+                  {uploadProgressPercent !== null && (
+                    <span className="font-bold text-xs shrink-0 text-primary/80">{uploadProgressPercent}%</span>
+                  )}
+                </div>
+                {uploadProgressPercent !== null && (
+                  <div className="w-full h-1.5 bg-primary/20 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-primary transition-all duration-300 rounded-full"
+                      style={{ width: `${Math.max(5, uploadProgressPercent)}%` }}
+                    />
+                  </div>
+                )}
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={cancelDirectUpload}
+                    className="text-[11px] font-semibold text-destructive hover:underline"
+                  >
+                    Cancel Remaining Uploads
+                  </button>
+                </div>
               </div>
             )}
+
+            {uploadBatchSummary && uploadBatchSummary.targetType === "book" && (
+              <div
+                className="mt-4 p-4 bg-card rounded-2xl text-xs text-foreground max-w-lg mx-auto border border-border shadow-md text-left space-y-2 animate-in fade-in"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <CheckCircle2 className="size-4 text-emerald-600" />
+                    <span>Upload Batch Finished: {uploadBatchSummary.success} of {uploadBatchSummary.total} saved</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUploadBatchSummary(null)}
+                    className="text-muted-foreground hover:text-foreground text-xs p-1"
+                    title="Dismiss"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+                {uploadBatchSummary.failed.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-[11px] font-semibold text-destructive flex items-center gap-1">
+                      <AlertCircle className="size-3.5 shrink-0" />
+                      <span>{uploadBatchSummary.failed.length} document(s) could not be uploaded:</span>
+                    </p>
+                    <div className="max-h-28 overflow-y-auto space-y-1 rounded-lg bg-destructive/5 p-2 border border-destructive/15">
+                      {uploadBatchSummary.failed.map((f, idx) => (
+                        <div key={idx} className="text-[11px] text-destructive/90 flex justify-between gap-2">
+                          <span className="font-medium truncate max-w-[200px]" title={f.name}>• {f.name}</span>
+                          <span className="text-muted-foreground text-[10px] shrink-0">{f.reason}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3" onClick={(e) => e.stopPropagation()}>
               <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-2xs hover:bg-primary/90 transition-colors">
                 <Upload className="size-3.5" />
@@ -948,14 +1083,78 @@ export function DepartmentDetailView({
               Drag & Drop Single or Multiple Journal Papers Here
             </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-              Drop one or multiple files to upload instantly under <strong className="text-foreground">{department.name}</strong> as Journals. Automatically generates cover page, thumbnail, and metadata.
+              Drop one or multiple files to upload instantly under <strong className="text-foreground">{department.name}</strong> as Journals. Automatically extracts metadata and generates cover pages. Recommended under 4.5MB per document.
             </p>
+
             {isProcessingUpload && uploadProgressText && (
-              <div className="mt-3 p-3 bg-emerald-500/10 rounded-xl text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-2">
-                <Loader2 className="size-4 animate-spin shrink-0" />
-                <span>{uploadProgressText}</span>
+              <div className="mt-4 p-4 bg-emerald-500/10 rounded-2xl text-xs font-medium text-emerald-700 dark:text-emerald-300 max-w-lg mx-auto border border-emerald-500/20 space-y-2.5" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 overflow-hidden">
+                    <Loader2 className="size-4 animate-spin shrink-0 text-emerald-600" />
+                    <span className="font-semibold truncate">{uploadProgressText}</span>
+                  </div>
+                  {uploadProgressPercent !== null && (
+                    <span className="font-bold text-xs shrink-0 text-emerald-700/80 dark:text-emerald-300/80">{uploadProgressPercent}%</span>
+                  )}
+                </div>
+                {uploadProgressPercent !== null && (
+                  <div className="w-full h-1.5 bg-emerald-500/20 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-300 rounded-full"
+                      style={{ width: `${Math.max(5, uploadProgressPercent)}%` }}
+                    />
+                  </div>
+                )}
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={cancelDirectUpload}
+                    className="text-[11px] font-semibold text-destructive hover:underline"
+                  >
+                    Cancel Remaining Uploads
+                  </button>
+                </div>
               </div>
             )}
+
+            {uploadBatchSummary && uploadBatchSummary.targetType === "journal" && (
+              <div
+                className="mt-4 p-4 bg-card rounded-2xl text-xs text-foreground max-w-lg mx-auto border border-border shadow-md text-left space-y-2 animate-in fade-in"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <CheckCircle2 className="size-4 text-emerald-600" />
+                    <span>Upload Batch Finished: {uploadBatchSummary.success} of {uploadBatchSummary.total} saved</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUploadBatchSummary(null)}
+                    className="text-muted-foreground hover:text-foreground text-xs p-1"
+                    title="Dismiss"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+                {uploadBatchSummary.failed.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-[11px] font-semibold text-destructive flex items-center gap-1">
+                      <AlertCircle className="size-3.5 shrink-0" />
+                      <span>{uploadBatchSummary.failed.length} document(s) could not be uploaded:</span>
+                    </p>
+                    <div className="max-h-28 overflow-y-auto space-y-1 rounded-lg bg-destructive/5 p-2 border border-destructive/15">
+                      {uploadBatchSummary.failed.map((f, idx) => (
+                        <div key={idx} className="text-[11px] text-destructive/90 flex justify-between gap-2">
+                          <span className="font-medium truncate max-w-[200px]" title={f.name}>• {f.name}</span>
+                          <span className="text-muted-foreground text-[10px] shrink-0">{f.reason}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3" onClick={(e) => e.stopPropagation()}>
               <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-emerald-700 transition-colors">
                 <Upload className="size-3.5" />

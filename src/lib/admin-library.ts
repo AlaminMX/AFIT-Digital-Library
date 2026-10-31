@@ -166,6 +166,7 @@ function uploadWithProgressXhr<T>(
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.withCredentials = true;
+    xhr.timeout = 180000; // 3 minutes timeout
 
     const token = sessionStorage.getItem("afit_admin_token");
     if (token) {
@@ -214,12 +215,12 @@ function uploadWithProgressXhr<T>(
         try {
           const errData = JSON.parse(xhr.responseText);
           const defaultMsg = xhr.status === 413
-            ? "File size exceeds server upload limit."
+            ? "File size exceeds server upload limit (max 4.5MB on Vercel serverless)."
             : `Upload failed with status code ${xhr.status}`;
           reject(new Error(errData.error || defaultMsg));
         } catch {
           if (xhr.status === 413) {
-            reject(new Error("Upload rejected: file exceeds server upload limits."));
+            reject(new Error("Upload rejected: file exceeds server upload limits (max 4.5MB on Vercel)."));
           } else {
             reject(new Error(`Upload failed with status code ${xhr.status}`));
           }
@@ -229,6 +230,10 @@ function uploadWithProgressXhr<T>(
 
     xhr.onerror = () => {
       reject(new Error("Network transmission error occurred during upload."));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error("Upload request timed out after 3 minutes. Please check file size or network connection."));
     };
 
     xhr.onabort = () => {

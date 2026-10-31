@@ -179,6 +179,21 @@ const getCMapUrl = () => {
 };
 
 /**
+ * Helper to race a promise against a timeout
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, errorMsg: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(errorMsg)), ms);
+    }),
+  ]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
+/**
  * Generates a thumbnail of Page 1 from an ArrayBuffer of a PDF
  */
 export async function generatePdfThumbnailFromArrayBuffer(
@@ -188,67 +203,103 @@ export async function generatePdfThumbnailFromArrayBuffer(
 ): Promise<PdfThumbnailResult> {
   const standardFontDataUrl = getStandardFontDataUrl();
   const cMapUrl = getCMapUrl();
-  const loadingTask = pdfjsLib.getDocument({
-    data: new Uint8Array(arrayBuffer),
-    standardFontDataUrl,
-    cMapUrl,
-    cMapPacked: true,
-    disableFontFace: true,
-  });
+  
+  let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
+  let pdf: pdfjsLib.PDFDocumentProxy | null = null;
 
-  const pdf = await loadingTask.promise;
-  const page = await pdf.getPage(1);
+  try {
+    loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(arrayBuffer),
+      standardFontDataUrl,
+      cMapUrl,
+      cMapPacked: true,
+      disableFontFace: true,
+    });
 
-  // Calculate viewport to match target width while preserving natural aspect ratio
-  const unscaledViewport = page.getViewport({ scale: 1.0 });
-  const scale = targetWidth / unscaledViewport.width;
-  const viewport = page.getViewport({ scale });
-
-  // Create canvas
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
-
-  const context = canvas.getContext("2d", { alpha: false });
-  if (!context) {
-    throw new Error("Unable to create 2D canvas context for PDF thumbnail extraction.");
-  }
-
-  // Render white background first
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  // Render PDF page into canvas
-  const renderContext = {
-    canvas,
-    canvasContext: context,
-    viewport: viewport,
-  };
-
-  await page.render(renderContext).promise;
-
-  // Convert canvas to JPEG blob and data URL
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => {
-        if (b) resolve(b);
-        else reject(new Error("Failed to create blob from PDF cover page."));
-      },
-      "image/jpeg",
-      0.9
+    pdf = await withTimeout(
+      loadingTask.promise,
+      12000,
+      `Loading PDF timed out for "${filename}"`
     );
-  });
 
-  const safeBaseName = filename.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_");
-  const thumbFile = new File([blob], `${safeBaseName}-cover.jpg`, { type: "image/jpeg" });
+    const page = await withTimeout(
+      pdf.getPage(1),
+      6000,
+      `Extracting page 1 timed out for "${filename}"`
+    );
 
-  return {
-    dataUrl,
-    blob,
-    file: thumbFile,
-  };
+    // Calculate viewport to match target width while preserving natural aspect ratio
+    const unscaledViewport = page.getViewport({ scale: 1.0 });
+    const scale = unscaledViewport.width > 0 ? targetWidth / unscaledViewport.width : 1.0;
+    const viewport = page.getViewport({ scale });
+
+    // Create canvas
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) {
+      throw new Error("Unable to create 2D canvas context for PDF thumbnail extraction.");
+    }
+
+    // Render white background first
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Render PDF page into canvas
+    const renderContext = {
+      canvas,
+      canvasContext: context,
+      viewport: viewport,
+    };
+
+    const renderTask = page.render(renderContext);
+    await withTimeout(
+      renderTask.promise,
+      10000,
+      `Rendering page 1 timed out for "${filename}"`
+    );
+
+    // Convert canvas to JPEG blob and data URL
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => {
+          if (b) resolve(b);
+          else reject(new Error("Failed to create blob from PDF cover page."));
+        },
+        "image/jpeg",
+        0.9
+      );
+    });
+
+    const safeBaseName = filename.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const thumbFile = new File([blob], `${safeBaseName}-cover.jpg`, { type: "image/jpeg" });
+
+    return {
+      dataUrl,
+      blob,
+      file: thumbFile,
+    };
+  } finally {
+    // Crucial: always destroy PDF and loadingTask to free up browser & worker memory
+    try {
+      if (pdf) {
+        await pdf.destroy();
+      }
+    } catch {
+      // Ignore cleanup error
+    }
+    try {
+      if (loadingTask) {
+        await loadingTask.destroy();
+      }
+    } catch {
+      // Ignore cleanup error
+    }
+  }
 }
 
 /**
@@ -275,37 +326,54 @@ export async function generatePdfThumbnailFromUrl(
   const renderFromUrl = async (url: string) => {
     const standardFontDataUrl = getStandardFontDataUrl();
     const cMapUrl = getCMapUrl();
-    const loadingTask = pdfjsLib.getDocument({
-      url,
-      standardFontDataUrl,
-      cMapUrl,
-      cMapPacked: true,
-      disableFontFace: true,
-    });
-    const pdf = await loadingTask.promise;
-    const page = await pdf.getPage(1);
+    let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
+    let pdf: pdfjsLib.PDFDocumentProxy | null = null;
 
-    const unscaledViewport = page.getViewport({ scale: 1.0 });
-    const scale = targetWidth / unscaledViewport.width;
-    const viewport = page.getViewport({ scale });
+    try {
+      loadingTask = pdfjsLib.getDocument({
+        url,
+        standardFontDataUrl,
+        cMapUrl,
+        cMapPacked: true,
+        disableFontFace: true,
+      });
+      pdf = await withTimeout(loadingTask.promise, 12000, `Loading PDF URL timed out: ${url}`);
+      const page = await withTimeout(pdf.getPage(1), 6000, `Extracting page 1 timed out: ${url}`);
 
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.floor(viewport.width);
-    canvas.height = Math.floor(viewport.height);
+      const unscaledViewport = page.getViewport({ scale: 1.0 });
+      const scale = unscaledViewport.width > 0 ? targetWidth / unscaledViewport.width : 1.0;
+      const viewport = page.getViewport({ scale });
 
-    const context = canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error("Canvas context creation failed");
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
 
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) throw new Error("Canvas context creation failed");
 
-    await page.render({
-      canvas,
-      canvasContext: context,
-      viewport: viewport,
-    }).promise;
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
 
-    return canvas.toDataURL("image/jpeg", 0.9);
+      const renderTask = page.render({
+        canvas,
+        canvasContext: context,
+        viewport: viewport,
+      });
+      await withTimeout(renderTask.promise, 10000, `Rendering page timed out: ${url}`);
+
+      return canvas.toDataURL("image/jpeg", 0.9);
+    } finally {
+      try {
+        if (pdf) await pdf.destroy();
+      } catch {
+        // Ignore
+      }
+      try {
+        if (loadingTask) await loadingTask.destroy();
+      } catch {
+        // Ignore
+      }
+    }
   };
 
   try {
