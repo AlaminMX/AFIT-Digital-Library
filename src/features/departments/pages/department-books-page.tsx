@@ -12,6 +12,7 @@ import {
   Maximize2,
   Maximize,
   Minimize2,
+  AlertCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -22,6 +23,12 @@ import { Button, buttonVariants } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
 import { AcademicLoader } from "@/shared/components/academic-loader";
 import { BookCoverThumbnail } from "@/shared/ui/book-cover-thumbnail";
+
+function isDocumentAttached(filePath?: string | null): boolean {
+  if (!filePath) return false;
+  const trimmed = filePath.trim();
+  return trimmed !== "" && trimmed !== "null" && trimmed !== "undefined";
+}
 
 export function DepartmentBooksPage() {
   const { slug = "" } = useParams();
@@ -218,22 +225,32 @@ export function DepartmentBooksPage() {
                   {/* Action Toolbar */}
                   <div className="mt-4 pt-3 border-t border-white/20 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                      <a
-                        href={`/api/documents/download?type=book&id=${book.id}&format=pdf`}
-                        download
-                        onClick={() => handleDownloadClick(book.id, "pdf")}
-                        className="inline-flex items-center justify-center gap-1.5 h-8 min-w-16 px-3 rounded-lg text-2xs font-semibold uppercase tracking-wider bg-red-600 text-white hover:bg-red-500 shadow-sm transition-colors cursor-pointer"
-                        title="Download PDF Document"
-                      >
-                        {downloadingFormat === `${book.id}-pdf` ? (
-                          <Loader2 aria-hidden="true" className="size-4 animate-spin text-white" />
-                        ) : (
-                          <>
-                            <Download aria-hidden="true" className="size-3.5" />
-                            <span>PDF</span>
-                          </>
-                        )}
-                      </a>
+                      {isDocumentAttached(book.file_path) ? (
+                        <a
+                          href={`/api/documents/download?type=book&id=${book.id}&format=pdf`}
+                          download
+                          onClick={() => handleDownloadClick(book.id, "pdf")}
+                          className="inline-flex items-center justify-center gap-1.5 h-8 min-w-16 px-3 rounded-lg text-2xs font-semibold uppercase tracking-wider bg-red-600 text-white hover:bg-red-500 shadow-sm transition-colors cursor-pointer"
+                          title="Download PDF Document"
+                        >
+                          {downloadingFormat === `${book.id}-pdf` ? (
+                            <Loader2 aria-hidden="true" className="size-4 animate-spin text-white" />
+                          ) : (
+                            <>
+                              <Download aria-hidden="true" className="size-3.5" />
+                              <span>PDF</span>
+                            </>
+                          )}
+                        </a>
+                      ) : (
+                        <span
+                          className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg text-2xs font-medium bg-slate-900/70 text-amber-300 border border-amber-400/30 select-none"
+                          title="Digital PDF not yet uploaded by library administrator"
+                        >
+                          <AlertCircle aria-hidden="true" className="size-3 text-amber-400" />
+                          <span>File Pending</span>
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -360,19 +377,21 @@ export function DepartmentBooksPage() {
                   )}
                 </button>
 
-                <a
-                  href={`/api/documents/download?type=book&id=${selectedBook.id}&format=pdf&inline=true`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(
-                    buttonVariants({ variant: "outline", size: "sm" }),
-                    "h-8 px-2.5 text-xs gap-1.5 border-border/80 text-muted-foreground hover:text-foreground"
-                  )}
-                  title="Open PDF in new tab"
-                >
-                  <Maximize2 aria-hidden="true" className="size-3.5" />
-                  <span className="hidden sm:inline text-xs">New Tab</span>
-                </a>
+                {isDocumentAttached(selectedBook.file_path) && (
+                  <a
+                    href={`/api/documents/download?type=book&id=${selectedBook.id}&format=pdf&inline=true`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={cn(
+                      buttonVariants({ variant: "outline", size: "sm" }),
+                      "h-8 px-2.5 text-xs gap-1.5 border-border/80 text-muted-foreground hover:text-foreground"
+                    )}
+                    title="Open PDF in new tab"
+                  >
+                    <Maximize2 aria-hidden="true" className="size-3.5" />
+                    <span className="hidden sm:inline text-xs">New Tab</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedBook(null)}
@@ -493,32 +512,46 @@ export function DepartmentBooksPage() {
                       <h4 className="text-2xs font-bold uppercase tracking-wider text-muted-foreground">
                         Document Actions
                       </h4>
-                      {downloadingFormat && downloadingFormat.startsWith(selectedBook.id) && (
-                        <div className="bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 rounded-lg text-2xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2 animate-pulse">
-                          <div className="size-3 rounded-full border-2 border-emerald-600 border-t-transparent animate-spin shrink-0" />
-                          <span>Download starting... Preparing your file.</span>
+                      {isDocumentAttached(selectedBook.file_path) ? (
+                        <>
+                          {downloadingFormat && downloadingFormat.startsWith(selectedBook.id) && (
+                            <div className="bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 rounded-lg text-2xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2 animate-pulse">
+                              <div className="size-3 rounded-full border-2 border-emerald-600 border-t-transparent animate-spin shrink-0" />
+                              <span>Download starting... Preparing your file.</span>
+                            </div>
+                          )}
+                          <div className="flex flex-col gap-2">
+                            <a
+                              href={`/api/documents/download?type=book&id=${selectedBook.id}&format=pdf`}
+                              download
+                              onClick={() => handleDownloadClick(selectedBook.id, "pdf")}
+                              className={cn(
+                                buttonVariants({ variant: "default", size: "sm" }),
+                                "w-full justify-center gap-2 h-9 text-xs font-semibold shadow-xs"
+                              )}
+                            >
+                              {downloadingFormat === `${selectedBook.id}-pdf` ? (
+                                <Loader2 aria-hidden="true" className="size-4 animate-spin text-white" />
+                              ) : (
+                                <>
+                                  <Download aria-hidden="true" className="size-4" />
+                                  <span>Download PDF</span>
+                                </>
+                              )}
+                            </a>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 space-y-1 text-xs">
+                          <p className="font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                            <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
+                            Digital Document Pending
+                          </p>
+                          <p className="text-2xs text-muted-foreground leading-relaxed">
+                            The complete electronic PDF file for this book has not yet been uploaded by the department administrator.
+                          </p>
                         </div>
                       )}
-                      <div className="flex flex-col gap-2">
-                        <a
-                          href={`/api/documents/download?type=book&id=${selectedBook.id}&format=pdf`}
-                          download
-                          onClick={() => handleDownloadClick(selectedBook.id, "pdf")}
-                          className={cn(
-                            buttonVariants({ variant: "default", size: "sm" }),
-                            "w-full justify-center gap-2 h-9 text-xs font-semibold shadow-xs"
-                          )}
-                        >
-                          {downloadingFormat === `${selectedBook.id}-pdf` ? (
-                            <Loader2 aria-hidden="true" className="size-4 animate-spin text-white" />
-                          ) : (
-                            <>
-                              <Download aria-hidden="true" className="size-4" />
-                              <span>PDF</span>
-                            </>
-                          )}
-                        </a>
-                      </div>
 
                       <Button
                         variant="outline"
@@ -559,16 +592,35 @@ export function DepartmentBooksPage() {
                         Embedded PDF Reader
                       </span>
                       <span className="text-2xs text-muted-foreground">
-                        Interactive Document Viewer
+                        {isDocumentAttached(selectedBook.file_path) ? "Interactive Document Viewer" : "Document Status"}
                       </span>
                     </div>
 
-                    <div className="relative rounded-xl border border-border/80 overflow-hidden bg-slate-100 dark:bg-slate-900 shadow-inner flex-1 min-h-[480px] sm:min-h-[580px]">
-                      <iframe
-                        src={`/api/documents/download?type=book&id=${selectedBook.id}&format=pdf&inline=true#toolbar=1&navpanes=0`}
-                        title={`${selectedBook.title} PDF Document Preview`}
-                        className="w-full h-full min-h-[480px] sm:min-h-[580px] border-0 bg-background"
-                      />
+                    <div className="relative rounded-xl border border-border/80 overflow-hidden bg-slate-100 dark:bg-slate-900 shadow-inner flex-1 min-h-[480px] sm:min-h-[580px] flex flex-col">
+                      {isDocumentAttached(selectedBook.file_path) ? (
+                        <iframe
+                          src={`/api/documents/download?type=book&id=${selectedBook.id}&format=pdf&inline=true#toolbar=1&navpanes=0`}
+                          title={`${selectedBook.title} PDF Document Preview`}
+                          className="w-full h-full min-h-[480px] sm:min-h-[580px] border-0 bg-background"
+                        />
+                      ) : (
+                        <div className="flex-1 flex items-center justify-center p-8 text-center bg-slate-950/40">
+                          <div className="max-w-md space-y-3.5">
+                            <div className="size-14 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-500 mx-auto flex items-center justify-center shadow-xs">
+                              <FileText aria-hidden="true" className="size-7" />
+                            </div>
+                            <h3 className="font-serif font-bold text-lg text-foreground">
+                              Digital Document Pending
+                            </h3>
+                            <p className="text-xs text-muted-foreground leading-relaxed">
+                              This publication is cataloged in the institutional repository, but the original electronic PDF book file has not yet been uploaded.
+                            </p>
+                            <p className="text-2xs text-muted-foreground/80 bg-muted/30 border border-border/60 rounded-lg p-2.5">
+                              Librarians and faculty administrators can attach the electronic PDF file via the Admin Portal.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

@@ -17,6 +17,7 @@ import {
   Loader2,
   FolderUp,
   AlertCircle,
+  FileText,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Department } from "@/lib/supabase/queries/departments";
@@ -64,6 +65,12 @@ const COLOR_PRESETS = [
   { name: "Propulsion Purple", value: "#9333ea" },
   { name: "Tactical Slate", value: "#475569" },
 ];
+
+function isDocumentAttached(filePath?: string | null): boolean {
+  if (!filePath) return false;
+  const clean = filePath.trim().toLowerCase();
+  return clean !== "" && clean !== "null" && clean !== "undefined";
+}
 
 export function DepartmentDetailView({
   department,
@@ -1029,12 +1036,25 @@ export function DepartmentDetailView({
                           <td className="p-4 text-foreground/90">{bk.author || "Faculty Board"}</td>
                           <td className="p-4 text-muted-foreground">{bk.publication_year || "—"}</td>
                           <td className="p-4 text-xs">
-                            {bk.file_path ? (
-                              <a href={bk.file_path} target="_blank" rel="noreferrer" className="text-primary hover:underline font-medium">
-                                {bk.file_size || "PDF"}
+                            {isDocumentAttached(bk.file_path) ? (
+                              <a
+                                href={`/api/documents/download?id=${bk.id}&type=book&inline=true`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+                                title="Open document PDF in new tab"
+                              >
+                                <FileText className="size-3" />
+                                <span>{bk.file_size || "PDF"}</span>
                               </a>
                             ) : (
-                              <span className="text-muted-foreground">No file</span>
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20"
+                                title="No digital file attached yet"
+                              >
+                                <AlertCircle className="size-3 text-amber-500" />
+                                <span>Missing File</span>
+                              </span>
                             )}
                           </td>
                           <td className="p-4 text-right space-x-1 whitespace-nowrap">
@@ -1236,12 +1256,25 @@ export function DepartmentDetailView({
                           <td className="p-4 text-foreground/90">{j.publisher || "AFIT Press"}</td>
                           <td className="p-4 text-muted-foreground text-xs">{j.volume || "Vol. 1"} {j.issue ? `• ${j.issue}` : ""}</td>
                           <td className="p-4 text-xs">
-                            {j.file_path ? (
-                              <a href={j.file_path} target="_blank" rel="noreferrer" className="text-primary hover:underline font-medium">
-                                {j.file_size || "PDF"}
+                            {isDocumentAttached(j.file_path) ? (
+                              <a
+                                href={`/api/documents/download?id=${j.id}&type=journal&inline=true`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+                                title="Open document PDF in new tab"
+                              >
+                                <FileText className="size-3" />
+                                <span>{j.file_size || "PDF"}</span>
                               </a>
                             ) : (
-                              <span className="text-muted-foreground">No file</span>
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20"
+                                title="No digital file attached yet"
+                              >
+                                <AlertCircle className="size-3 text-amber-500" />
+                                <span>Missing File</span>
+                              </span>
                             )}
                           </td>
                           <td className="p-4 text-right space-x-1 whitespace-nowrap">
@@ -1558,11 +1591,15 @@ export function DepartmentDetailView({
                       {bookFile.name}
                     </span>
                   )}
-                  {bookFilePath && (
-                    <span className="text-xs text-emerald-600 font-medium truncate max-w-xs flex items-center gap-1">
+                  {isDocumentAttached(bookFilePath) ? (
+                    <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium truncate max-w-xs flex items-center gap-1">
                       <CheckCircle2 className="size-3.5 shrink-0" /> File uploaded & ready
                     </span>
-                  )}
+                  ) : editingBook ? (
+                    <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold truncate max-w-xs flex items-center gap-1">
+                      <AlertCircle className="size-3.5 shrink-0" /> No document file attached yet
+                    </span>
+                  ) : null}
                 </div>
                 {bookProgress && (
                   <div className="mt-2 space-y-1">
@@ -1766,11 +1803,15 @@ export function DepartmentDetailView({
                     />
                   </label>
                   {isUploadingJournalDoc && <Loader2 className="size-4 animate-spin text-primary" />}
-                  {journalFilePath && (
-                    <span className="text-xs text-emerald-600 font-medium truncate max-w-xs flex items-center gap-1">
+                  {isDocumentAttached(journalFilePath) ? (
+                    <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium truncate max-w-xs flex items-center gap-1">
                       <CheckCircle2 className="size-3.5 shrink-0" /> File uploaded & ready
                     </span>
-                  )}
+                  ) : editingJournal ? (
+                    <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold truncate max-w-xs flex items-center gap-1">
+                      <AlertCircle className="size-3.5 shrink-0" /> No document file attached yet
+                    </span>
+                  ) : null}
                 </div>
                 {journalProgress && (
                   <div className="mt-2 space-y-1">

@@ -238,10 +238,20 @@ router.post(
   }
 );
 
+// Helper to escape HTML characters for inline fallback error display
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
 // Download document in PDF or DOCX format
 router.get("/api/documents/download", async (req: Request, res: Response) => {
   try {
-    const type = req.query.type === "journal" ? "journal" : "book";
+    let type = req.query.type === "journal" ? "journal" : "book";
     const id = String(req.query.id || "");
 
     if (!id) {
@@ -254,16 +264,35 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
 
     // 1. Fetch record from Supabase or local files
     if (supabaseAdmin) {
-      const table = type === "journal" ? "journals" : "books";
-      const { data } = await supabaseAdmin.from(table).select("*").eq("id", id).maybeSingle();
-      item = data as Record<string, unknown> | null;
+      const primaryTable = type === "journal" ? "journals" : "books";
+      const { data } = await supabaseAdmin.from(primaryTable).select("*").eq("id", id).maybeSingle();
+      if (data) {
+        item = data as Record<string, unknown>;
+      } else {
+        // Fallback: Check the opposite table in case type query param was omitted or mismatched
+        const secondaryTable = type === "journal" ? "books" : "journals";
+        const { data: secondData } = await supabaseAdmin.from(secondaryTable).select("*").eq("id", id).maybeSingle();
+        if (secondData) {
+          item = secondData as Record<string, unknown>;
+          type = secondaryTable === "journals" ? "journal" : "book";
+        }
+      }
     }
 
     if (!item) {
-      const filePath = path.join(DATA_DIR, `${type}s.json`);
-      if (fs.existsSync(filePath)) {
-        const list = JSON.parse(fs.readFileSync(filePath, "utf-8")) as Array<Record<string, unknown>>;
+      const primaryPath = path.join(DATA_DIR, `${type}s.json`);
+      if (fs.existsSync(primaryPath)) {
+        const list = JSON.parse(fs.readFileSync(primaryPath, "utf-8")) as Array<Record<string, unknown>>;
         item = list.find((x) => String(x.id) === id) ?? null;
+      }
+      if (!item) {
+        const secondaryType = type === "journal" ? "book" : "journal";
+        const secondaryPath = path.join(DATA_DIR, `${secondaryType}s.json`);
+        if (fs.existsSync(secondaryPath)) {
+          const list = JSON.parse(fs.readFileSync(secondaryPath, "utf-8")) as Array<Record<string, unknown>>;
+          item = list.find((x) => String(x.id) === id) ?? null;
+          if (item) type = secondaryType;
+        }
       }
     }
 
@@ -292,14 +321,58 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
     const cleanTitle = rawTitle.replace(/[/\\?%*:|"<>]/g, "").trim() || "document";
     const encodedTitle = encodeURIComponent(cleanTitle);
 
-    // Format PDF
+    // Format PDF headers
     const isInline = req.query.inline === "true" || req.query.preview === "true";
     const pdfDisposition = isInline
       ? `inline; filename="${cleanTitle.replace(/"/g, '')}.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
       : `attachment; filename="${cleanTitle.replace(/"/g, '')}.pdf"; filename*=UTF-8''${encodedTitle}.pdf`;
 
-    const filePath = item.file_path;
-    if (filePath && typeof filePath === "string" && filePath.startsWith("/uploads/")) {
+    const rawFilePath = item.file_path;
+    let filePath = typeof rawFilePath === "string" ? rawFilePath.trim() : "";
+    if (filePath === "null" || filePath === "undefined") filePath = "";
+
+    // Extract potential Supabase storage filename (e.g. "doc-1789264159461-8884f22f44e2.pdf")
+    let storageObjectName = "";
+    if (filePath) {
+      if (filePath.startsWith("http")) {
+        try {
+          const parsed = new URL(filePath);
+          const parts = parsed.pathname.split("/");
+          storageObjectName = parts[parts.length - 1] || "";
+        } catch {
+          // ignore
+        }
+      } else if (filePath.startsWith("/uploads/")) {
+        storageObjectName = path.basename(filePath);
+      } else if (filePath.includes("/")) {
+        storageObjectName = path.basename(filePath);
+      } else if (filePath.startsWith("doc-")) {
+        storageObjectName = filePath;
+      }
+    }
+
+    // 1. Direct authenticated Supabase storage download (bypasses CDN/network/redirect restrictions)
+    if (supabaseAdmin && storageObjectName) {
+      try {
+        const { data: blob, error: dlErr } = await supabaseAdmin.storage
+          .from(LIBRARY_BUCKET)
+          .download(storageObjectName);
+
+        if (!dlErr && blob) {
+          const arrayBuffer = await blob.arrayBuffer();
+          res.setHeader("Content-Type", "application/pdf");
+          res.setHeader("Content-Disposition", pdfDisposition);
+          if (isInline) res.setHeader("X-Frame-Options", "SAMEORIGIN");
+          res.send(Buffer.from(arrayBuffer));
+          return;
+        }
+      } catch (sbErr) {
+        console.warn("Direct Supabase storage download note:", sbErr);
+      }
+    }
+
+    // 2. Local disk file lookup
+    if (filePath && filePath.startsWith("/uploads/")) {
       const localDiskPath = resolveUploadPath(filePath);
       if (localDiskPath && fs.existsSync(localDiskPath)) {
         res.setHeader("Content-Type", "application/pdf");
@@ -310,9 +383,22 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
       }
     }
 
-    if (filePath && typeof filePath === "string" && filePath.startsWith("http") && isAllowedRemoteDocumentUrl(filePath)) {
+    // Also check local documents uploads directory by storageObjectName if present
+    if (storageObjectName) {
+      const localDirectPath = path.join(DOCS_UPLOADS_DIR, storageObjectName);
+      if (fs.existsSync(localDirectPath)) {
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", pdfDisposition);
+        if (isInline) res.setHeader("X-Frame-Options", "SAMEORIGIN");
+        fs.createReadStream(localDirectPath).pipe(res);
+        return;
+      }
+    }
+
+    // 3. Remote HTTP fetch (for allowed remote origins)
+    if (filePath && filePath.startsWith("http") && isAllowedRemoteDocumentUrl(filePath)) {
       try {
-        const fetchRes = await fetch(filePath);
+        const fetchRes = await fetch(filePath, { signal: AbortSignal.timeout(15000) });
         if (fetchRes.ok && fetchRes.body) {
           res.setHeader("Content-Type", "application/pdf");
           res.setHeader("Content-Disposition", pdfDisposition);
@@ -322,31 +408,162 @@ router.get("/api/documents/download", async (req: Request, res: Response) => {
           return;
         }
       } catch (e) {
-        console.warn("Could not pipe remote PDF, falling back:", e);
+        console.warn("Could not pipe remote PDF, checking fallbacks:", e);
       }
-      res.redirect(filePath);
+    }
+
+    // 4. Check if an unlinked file in Supabase storage matches this document's exact title
+    if (supabaseAdmin && (!filePath || storageObjectName)) {
+      try {
+        const { data: bucketFiles } = await supabaseAdmin.storage
+          .from(LIBRARY_BUCKET)
+          .list("", { limit: 50 });
+
+        if (bucketFiles && bucketFiles.length > 0) {
+          // If any file contains a matching title prefix or match
+          for (const bf of bucketFiles) {
+            if (bf.name && bf.name.endsWith(".pdf") && bf.name === storageObjectName) {
+              const { data: bBlob } = await supabaseAdmin.storage.from(LIBRARY_BUCKET).download(bf.name);
+              if (bBlob) {
+                const arrayBuffer = await bBlob.arrayBuffer();
+                res.setHeader("Content-Type", "application/pdf");
+                res.setHeader("Content-Disposition", pdfDisposition);
+                if (isInline) res.setHeader("X-Frame-Options", "SAMEORIGIN");
+                res.send(Buffer.from(arrayBuffer));
+                return;
+              }
+            }
+          }
+        }
+      } catch {
+        // Continue
+      }
+    }
+
+    // 5. Explicit metadata summary sheet only if requested via format=summary
+    if (req.query.format === "summary") {
+      const authorLine = item.author ? `Author(s): ${item.author}\n` : (item.publisher ? `Publisher: ${item.publisher}\n` : "");
+      const summaryText = `ACADEMIC CITATION & METADATA SUMMARY\n\nTitle: ${item.title}\n${authorLine}Department: ${deptName}\n\nAbstract:\n${item.description || "Official institutional publication record archived in the AFIT eLibrary catalog."}`;
+      const { pdfBuffer } = await convertFileToPdf(Buffer.from(summaryText), `${cleanTitle}-summary.txt`, "text/plain");
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", pdfDisposition);
+      if (isInline) res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      res.send(pdfBuffer);
       return;
     }
 
-    // Fallback: generate a PDF using convertFileToPdf
-    const authorLine = item.author ? `Author: ${item.author}\n` : (item.publisher ? `Publisher: ${item.publisher}\n` : "");
-    const fallbackText = `${item.title}\n\n${authorLine}Department: ${deptName}\n\nAbstract:\n${item.description || "Institutional research paper archived at the Air Force Institute of Technology."}`;
-    const { pdfBuffer } = await convertFileToPdf(Buffer.from(fallbackText), `${cleanTitle}.txt`, "text/plain");
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", pdfDisposition);
-    if (isInline) res.setHeader("X-Frame-Options", "SAMEORIGIN");
-    res.send(pdfBuffer);
+    // 6. NO FILE ATTACHED: Do NOT generate a fake 5-line replica PDF disguised as the book!
+    // Instead, return an informative error for downloads, or a clean notice page for in-browser readers.
+    if (isInline) {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      res.status(200).send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(rawTitle)} - Document File Pending</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #090d16;
+      color: #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .card {
+      max-width: 520px;
+      width: 100%;
+      background: #111827;
+      border: 1px solid #1f293d;
+      border-radius: 16px;
+      padding: 32px 28px;
+      text-align: center;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: rgba(234, 179, 8, 0.12);
+      border: 1px solid rgba(234, 179, 8, 0.3);
+      color: #facc15;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-family: "Georgia", serif;
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.4;
+      color: #ffffff;
+      margin-bottom: 10px;
+    }
+    .author {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 16px;
+    }
+    .desc {
+      font-size: 13px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 20px;
+      text-align: left;
+    }
+    .info {
+      font-size: 12px;
+      line-height: 1.5;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">Electronic Document Pending</div>
+    <h1>${escapeHtml(rawTitle)}</h1>
+    ${item.author ? `<div class="author">By ${escapeHtml(String(item.author))}</div>` : ""}
+    <div class="desc">
+      ${escapeHtml(String(item.description || "This academic publication is registered in the institutional repository catalog, but its electronic PDF file has not yet been uploaded."))}
+    </div>
+    <p class="info">
+      This publication record is cataloged without an attached digital PDF file. Department librarians and administrators can upload the full publication file directly via the Admin Portal.
+    </p>
+  </div>
+</body>
+</html>`);
+      return;
+    }
+
+    res.status(404).json({
+      error: "This publication does not have a digital PDF document attached yet. Please attach the book file in the Admin Portal.",
+      document_id: id,
+      title: rawTitle,
+    });
   } catch (err) {
     console.error("Download document failed:", err);
-    res.status(500).json({ error: "Failed to generate download file." });
+    res.status(500).json({ error: "Failed to locate and serve document file." });
   }
 });
 
 // Stream document bytes with permissive CORS for client-side PDF rendering & cover extraction
 router.get("/api/documents/stream", async (req: Request, res: Response) => {
   try {
-    const rawUrl = String(req.query.url || req.query.path || "");
-    if (!rawUrl) {
+    const rawUrl = String(req.query.url || req.query.path || "").trim();
+    if (!rawUrl || rawUrl === "null" || rawUrl === "undefined") {
       res.status(400).json({ error: "Missing document URL or path." });
       return;
     }
@@ -356,7 +573,40 @@ router.get("/api/documents/stream", async (req: Request, res: Response) => {
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
 
-    // Local file path
+    // Extract storage object name if this points to Supabase storage or doc-*.pdf
+    let storageObjectName = "";
+    if (rawUrl.startsWith("http")) {
+      try {
+        const parsed = new URL(rawUrl);
+        const parts = parsed.pathname.split("/");
+        storageObjectName = parts[parts.length - 1] || "";
+      } catch {
+        // ignore
+      }
+    } else if (rawUrl.startsWith("doc-")) {
+      storageObjectName = rawUrl;
+    } else if (rawUrl.includes("/")) {
+      storageObjectName = path.basename(rawUrl);
+    }
+
+    // 1. Direct Supabase Storage download if active
+    if (supabaseAdmin && storageObjectName) {
+      try {
+        const { data: blob, error } = await supabaseAdmin.storage
+          .from(LIBRARY_BUCKET)
+          .download(storageObjectName);
+
+        if (!error && blob) {
+          const arrayBuffer = await blob.arrayBuffer();
+          res.send(Buffer.from(arrayBuffer));
+          return;
+        }
+      } catch {
+        // Fall through to other handlers
+      }
+    }
+
+    // 2. Local file path
     if (rawUrl.startsWith("/uploads/")) {
       const localDiskPath = resolveUploadPath(rawUrl);
       if (localDiskPath && fs.existsSync(localDiskPath)) {
@@ -365,11 +615,17 @@ router.get("/api/documents/stream", async (req: Request, res: Response) => {
       }
     }
 
-    // Remote HTTP / HTTPS URL — restricted to this app's own Supabase storage
-    // project. This endpoint takes an arbitrary, unauthenticated query param,
-    // so without an allowlist it's an open server-side fetch proxy.
+    if (storageObjectName) {
+      const localDirectPath = path.join(DOCS_UPLOADS_DIR, storageObjectName);
+      if (fs.existsSync(localDirectPath)) {
+        fs.createReadStream(localDirectPath).pipe(res);
+        return;
+      }
+    }
+
+    // 3. Remote HTTP / HTTPS URL
     if (isAllowedRemoteDocumentUrl(rawUrl)) {
-      const response = await fetch(rawUrl);
+      const response = await fetch(rawUrl, { signal: AbortSignal.timeout(15000) });
       if (response.ok && response.body) {
         const arrayBuffer = await response.arrayBuffer();
         res.send(Buffer.from(arrayBuffer));
@@ -383,6 +639,7 @@ router.get("/api/documents/stream", async (req: Request, res: Response) => {
     res.status(500).json({ error: "Failed to stream document." });
   }
 });
+
 
 // Reconcile and synchronize unlinked storage files in Supabase bucket into library catalog
 router.post("/api/admin/reconcile-bucket", requireAdminAuth, async (req: Request, res: Response) => {

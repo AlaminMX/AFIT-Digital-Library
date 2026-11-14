@@ -67,6 +67,12 @@ const DEFAULT_STATS: InstitutionalStats = {
   researchCitations: '98%',
 };
 
+function isDocumentAttached(filePath?: string | null): boolean {
+  if (!filePath) return false;
+  const clean = filePath.trim().toLowerCase();
+  return clean !== "" && clean !== "null" && clean !== "undefined";
+}
+
 function DepartmentSkeletonGrid() {
   const accentColors = [
     "#1d4ed8", // AFIT Blue
@@ -2507,7 +2513,17 @@ export function AdminDashboardPage() {
                       Accepts all file formats (PDF, DOCX, TXT, EPUB) — Page 1 of any PDF is automatically rendered as the official book cover thumbnail!
                     </p>
                     {editingBook && !newBookFile && (
-                      <p className="mt-0.5 text-2xs text-muted-foreground">Current file: {editingBook.file_size || 'on record'}. Leave empty to keep it.</p>
+                      isDocumentAttached(editingBook.file_path) ? (
+                        <p className="mt-1 text-2xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
+                          <CheckCircle2 className="size-3 shrink-0" />
+                          <span>Attached document: {editingBook.file_size || 'On record'}. Upload a new file only to replace it.</span>
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-2xs text-amber-600 dark:text-amber-400 flex items-center gap-1 font-semibold">
+                          <AlertCircle className="size-3 shrink-0" />
+                          <span>No document file attached yet. Choose a file above to attach the book PDF.</span>
+                        </p>
+                      )
                     )}
                   </div>
                 </div>
@@ -2649,7 +2665,33 @@ export function AdminDashboardPage() {
                             />
                           </div>
                         </td>
-                        <td className="p-4 font-bold text-foreground font-serif">{bk.title}</td>
+                        <td className="p-4 font-bold text-foreground font-serif">
+                          <div className="flex flex-col gap-1">
+                            <span>{bk.title}</span>
+                            <div className="flex items-center gap-1.5">
+                              {isDocumentAttached(bk.file_path) ? (
+                                <a
+                                  href={`/api/documents/download?id=${bk.id}&type=book&inline=true`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-3xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+                                  title="Open genuine document PDF in new tab"
+                                >
+                                  <FileText className="size-2.5" />
+                                  <span>PDF Attached ({bk.file_size || 'Ready'})</span>
+                                </a>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-3xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20"
+                                  title="This record does not have a digital document attached yet"
+                                >
+                                  <AlertCircle className="size-2.5" />
+                                  <span>No File Attached</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
                         <td className="p-4 text-muted-foreground">{bk.author}</td>
                         <td className="p-4 font-medium text-primary">{dept?.name || 'General'}</td>
                         <td className="p-4 text-muted-foreground">{bk.publication_year || '2025'}</td>
@@ -2980,7 +3022,17 @@ export function AdminDashboardPage() {
                     Accepts all file formats (PDF, DOCX, TXT, EPUB) — Page 1 of any PDF is automatically rendered as the cover thumbnail!
                   </p>
                   {editingJournal && !newJournalFile && (
-                    <p className="mt-0.5 text-2xs text-muted-foreground">Current file: {editingJournal.file_size || 'on record'}. Leave empty to keep it.</p>
+                    isDocumentAttached(editingJournal.file_path) ? (
+                      <p className="mt-1 text-2xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
+                        <CheckCircle2 className="size-3 shrink-0" />
+                        <span>Attached document: {editingJournal.file_size || 'On record'}. Upload a new file only to replace it.</span>
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-2xs text-amber-600 dark:text-amber-400 flex items-center gap-1 font-semibold">
+                        <AlertCircle className="size-3 shrink-0" />
+                        <span>No document file attached yet. Choose a file above to attach the journal PDF.</span>
+                      </p>
+                    )
                   )}
                 </div>
 
@@ -3121,7 +3173,33 @@ export function AdminDashboardPage() {
                             />
                           </div>
                         </td>
-                        <td className="p-4 font-bold text-foreground font-serif">{jr.title}</td>
+                        <td className="p-4 font-bold text-foreground font-serif">
+                          <div className="flex flex-col gap-1">
+                            <span>{jr.title}</span>
+                            <div className="flex items-center gap-1.5">
+                              {isDocumentAttached(jr.file_path) ? (
+                                <a
+                                  href={`/api/documents/download?id=${jr.id}&type=journal&inline=true`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-3xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+                                  title="Open genuine document PDF in new tab"
+                                >
+                                  <FileText className="size-2.5" />
+                                  <span>PDF Attached ({jr.file_size || 'Ready'})</span>
+                                </a>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-3xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20"
+                                  title="This record does not have a digital document attached yet"
+                                >
+                                  <AlertCircle className="size-2.5" />
+                                  <span>No File Attached</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
                         <td className="p-4 text-muted-foreground">{jr.publisher || 'AFIT Press'}</td>
                         <td className="p-4 font-medium text-primary">{dept?.name || 'General'}</td>
                         <td className="p-4 text-muted-foreground">{jr.volume || 'Vol. 1'}</td>

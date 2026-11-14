@@ -63,25 +63,43 @@ to anon
 using (is_visible = true);
 
 -- Placeholder only: AFIT must replace this structure with real institutional data before launch.
-insert into public.faculties (id, name, slug, description, display_order)
-values
-  ('a1000000-0000-4000-8000-000000000001', 'Faculty of Engineering', 'engineering', 'Placeholder faculty for engineering programmes.', 1),
-  ('a1000000-0000-4000-8000-000000000002', 'Faculty of Computing and Informatics', 'computing-and-informatics', 'Placeholder faculty for computing programmes.', 2),
-  ('a1000000-0000-4000-8000-000000000003', 'Faculty of Science', 'science', 'Placeholder faculty for science programmes.', 3),
-  ('a1000000-0000-4000-8000-000000000004', 'Faculty of Business and Management', 'business-and-management', 'Placeholder faculty for management programmes.', 4),
-  ('a1000000-0000-4000-8000-000000000005', 'Faculty of Social Sciences', 'social-sciences', 'Placeholder faculty for social science programmes.', 5)
-on conflict (id) do nothing;
+insert into public.faculties (name, slug, description, display_order)
+select v.name, v.slug, v.description, v.display_order
+from (
+  values
+    ('Faculty of Engineering', 'engineering', 'Placeholder faculty for engineering programmes.', 1),
+    ('Faculty of Computing and Informatics', 'computing-and-informatics', 'Placeholder faculty for computing programmes.', 2),
+    ('Faculty of Science', 'science', 'Placeholder faculty for science programmes.', 3),
+    ('Faculty of Business and Management', 'business-and-management', 'Placeholder faculty for management programmes.', 4),
+    ('Faculty of Social Sciences', 'social-sciences', 'Placeholder faculty for social science programmes.', 5)
+) as v(name, slug, description, display_order)
+where not exists (
+  select 1 from public.faculties f where f.slug = v.slug
+)
+on conflict (slug) do nothing;
 
 insert into public.departments (faculty_id, name, slug, description, display_order)
-values
-  ('a1000000-0000-4000-8000-000000000001', 'Department of Civil Engineering', 'civil-engineering', 'Placeholder department.', 1),
-  ('a1000000-0000-4000-8000-000000000001', 'Department of Electrical Engineering', 'electrical-engineering', 'Placeholder department.', 2),
-  ('a1000000-0000-4000-8000-000000000002', 'Department of Computer Science', 'computer-science', 'Placeholder department.', 1),
-  ('a1000000-0000-4000-8000-000000000002', 'Department of Information Systems', 'information-systems', 'Placeholder department.', 2),
-  ('a1000000-0000-4000-8000-000000000003', 'Department of Mathematics', 'mathematics', 'Placeholder department.', 1),
-  ('a1000000-0000-4000-8000-000000000003', 'Department of Biological Sciences', 'biological-sciences', 'Placeholder department.', 2),
-  ('a1000000-0000-4000-8000-000000000004', 'Department of Accounting', 'accounting', 'Placeholder department.', 1),
-  ('a1000000-0000-4000-8000-000000000004', 'Department of Business Administration', 'business-administration', 'Placeholder department.', 2),
-  ('a1000000-0000-4000-8000-000000000005', 'Department of Economics', 'economics', 'Placeholder department.', 1),
-  ('a1000000-0000-4000-8000-000000000005', 'Department of Sociology', 'sociology', 'Placeholder department.', 2)
-on conflict (id) do nothing;
+select
+  f.id,
+  d.name,
+  d.slug,
+  d.description,
+  d.display_order
+from (
+  values
+    ('engineering', 'Department of Civil Engineering', 'civil-engineering', 'Placeholder department.', 1),
+    ('engineering', 'Department of Electrical Engineering', 'electrical-engineering', 'Placeholder department.', 2),
+    ('computing-and-informatics', 'Department of Computer Science', 'computer-science', 'Placeholder department.', 1),
+    ('computing-and-informatics', 'Department of Information Systems', 'information-systems', 'Placeholder department.', 2),
+    ('science', 'Department of Mathematics', 'mathematics', 'Placeholder department.', 1),
+    ('science', 'Department of Biological Sciences', 'biological-sciences', 'Placeholder department.', 2),
+    ('business-and-management', 'Department of Accounting', 'accounting', 'Placeholder department.', 1),
+    ('business-and-management', 'Department of Business Administration', 'business-administration', 'Placeholder department.', 2),
+    ('social-sciences', 'Department of Economics', 'economics', 'Placeholder department.', 1),
+    ('social-sciences', 'Department of Sociology', 'sociology', 'Placeholder department.', 2)
+) as d(faculty_slug, name, slug, description, display_order)
+join public.faculties f on f.slug = d.faculty_slug
+where not exists (
+  select 1 from public.departments existing where existing.slug = d.slug
+)
+on conflict (slug) do nothing;
