@@ -62,6 +62,9 @@ const TABLE_COLUMNS: Record<string, string[]> = {
     "name",
     "slug",
     "code",
+    "color",
+    "icon",
+    "background_image_url",
     "description",
     "is_visible",
     "display_order",
@@ -95,11 +98,15 @@ function sanitizeRecordForTable(table: string, record: Record<string, unknown>):
 
 export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void {
   const { resourcePath, table, singular, orderColumn, ascending = true, requiredFields, defaultData } = opts;
+  const isDepartment = table === "departments";
   const jsonFilename = `${resourcePath}.json`;
 
   // List all
   router.get(`/api/admin/${resourcePath}`, requireAdminAuth, async (_req: Request, res: Response) => {
-    const localData = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
+    res.set("Cache-Control", "no-store");
+    const localData = isDepartment && supabaseAdmin
+      ? []
+      : readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
 
     if (supabaseAdmin) {
       try {
@@ -109,6 +116,10 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
           .order(orderColumn, { ascending });
 
         if (!error && data) {
+          if (isDepartment) {
+            res.json({ [resourcePath]: data });
+            return;
+          }
           // If Supabase is active, return Supabase records (merged with local items only if not deleted)
           const supabaseIds = new Set(data.map((item) => String(item.id)));
           const extraLocal = localData.filter((item) => !supabaseIds.has(String(item.id)));
@@ -129,6 +140,11 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
       } catch (err) {
         console.warn(`Supabase ${table} read error, using local data:`, err);
       }
+    }
+
+    if (isDepartment && supabaseAdmin) {
+      res.status(503).json({ error: "Department database unavailable." });
+      return;
     }
 
     localData.sort((a, b) => {
@@ -183,6 +199,10 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
         const payloadToInsert = sanitizeRecordForTable(table, newRecord);
         const { data, error } = await supabaseAdmin.from(table).insert(payloadToInsert).select().single();
         if (!error && data) {
+          if (isDepartment) {
+            res.status(201).json({ [singular]: data });
+            return;
+          }
           const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
           items.unshift(data);
           writeJsonFile(jsonFilename, items);
@@ -210,7 +230,10 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
 
     const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
     items.unshift(newRecord);
-    writeJsonFile(jsonFilename, items);
+    if (!writeJsonFile(jsonFilename, items) && isDepartment) {
+      res.status(500).json({ error: "Could not save the department." });
+      return;
+    }
     res.status(201).json({ [singular]: newRecord });
   });
 
@@ -224,14 +247,14 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
       try {
         const payloadToUpdate = sanitizeRecordForTable(table, { ...body, updated_at: now });
         delete payloadToUpdate.id; // Do not update primary key
-        const { data, error } = await supabaseAdmin
-          .from(table)
-          .update(payloadToUpdate)
-          .eq("id", id)
-          .select()
-          .single();
+        const query = supabaseAdmin.from(table).update(payloadToUpdate).eq("id", id).select();
+        const { data, error } = await (isDepartment ? query.maybeSingle() : query.single());
 
         if (!error && data) {
+          if (isDepartment) {
+            res.json({ [singular]: data });
+            return;
+          }
           const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
           const idx = items.findIndex((item) => String(item.id) === String(id));
           if (idx !== -1) {
@@ -253,7 +276,16 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
         }
       } catch (err) {
         console.error(`Supabase ${table} update exception:`, err);
+        if (isDepartment) {
+          res.status(503).json({ error: "Department database unavailable." });
+          return;
+        }
       }
+    }
+
+    if (isDepartment && supabaseAdmin) {
+      res.status(404).json({ error: "Department not found." });
+      return;
     }
 
     const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
@@ -270,7 +302,10 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
       updated_at: now,
     };
     items[idx] = updatedRecord;
-    writeJsonFile(jsonFilename, items);
+    if (!writeJsonFile(jsonFilename, items) && isDepartment) {
+      res.status(500).json({ error: "Could not save the department." });
+      return;
+    }
     res.json({ [singular]: updatedRecord });
   });
 
@@ -278,9 +313,68 @@ export function registerAdminCrudRoutes(router: Router, opts: CrudOptions): void
   router.delete(`/api/admin/${resourcePath}/:id`, requireAdminAuth, async (req: Request, res: Response) => {
     const { id } = req.params;
 
+    if (isDepartment && supabaseAdmin) {
+      const linked = await Promise.all(
+        ["books", "journals"].map((resource) =>
+          supabaseAdmin!.from(resource).select("id").eq("department_id", id).limit(1)
+        )
+      );
+      if (linked.some(({ error }) => error)) {
+        res.status(503).json({ error: "Could not verify whether the department has assigned records." });
+        return;
+      }
+      if (linked.some(({ data }) => data?.length)) {
+        res.status(409).json({ error: "Move the books and journals assigned to this department before deleting it." });
+        return;
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from(table)
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+      if (error) {
+        console.error("Department delete failed:", error);
+        if (error.code === "23503") {
+          res.status(409).json({ error: "Move the records assigned to this department before deleting it." });
+        } else {
+          res.status(503).json({ error: "Department deletion could not be confirmed." });
+        }
+        return;
+      }
+      if (!data) {
+        res.status(404).json({ error: "Department not found." });
+        return;
+      }
+      res.json({ success: true });
+      return;
+    }
+
     // 1. Find existing item to extract file paths for storage cleanup
     const items = readJsonFile<Record<string, unknown>[]>(jsonFilename, defaultData);
     const existingItem = items.find((item) => String(item.id) === String(id));
+
+    if (isDepartment) {
+      if (!existingItem) {
+        res.status(404).json({ error: "Department not found." });
+        return;
+      }
+      const linked = ["books", "journals"].some((resource) =>
+        readJsonFile<Record<string, unknown>[]>(`${resource}.json`, [])
+          .some((item) => item.department_id === id)
+      );
+      if (linked) {
+        res.status(409).json({ error: "Move the books and journals assigned to this department before deleting it." });
+        return;
+      }
+      if (!writeJsonFile(jsonFilename, items.filter((item) => item !== existingItem))) {
+        res.status(500).json({ error: "Could not save the department deletion." });
+        return;
+      }
+      res.json({ success: true });
+      return;
+    }
 
     const filePathsToDelete: string[] = [];
     if (existingItem) {

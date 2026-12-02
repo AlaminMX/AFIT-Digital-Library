@@ -5,7 +5,6 @@ import {
   generatePdfThumbnailFromUrl,
   getCachedThumbnailSync,
   getPersistedThumbnail,
-  saveDocumentCoverToServer,
 } from "@/lib/pdf-thumbnail";
 
 interface BookCoverThumbnailProps {
@@ -17,8 +16,6 @@ interface BookCoverThumbnailProps {
   className?: string;
   aspectRatio?: "portrait" | "standard" | "square" | "fill" | "none";
   showBadge?: boolean;
-  documentId?: string;
-  documentType?: "book" | "journal";
 }
 
 export function BookCoverThumbnail({
@@ -29,8 +26,6 @@ export function BookCoverThumbnail({
   category,
   className,
   aspectRatio = "portrait",
-  documentId,
-  documentType = "book",
 }: BookCoverThumbnailProps) {
   const [imageSrc, setImageSrc] = useState<string | null>(() => {
     if (coverImage && coverImage.trim().length > 0) return coverImage;
@@ -81,10 +76,6 @@ export function BookCoverThumbnail({
             setImageSrc(persisted);
             setIsLoadingPdf(false);
             setHasError(false);
-            // If document record didn't have cover_image saved on server, sync it now
-            if (documentId && documentType) {
-              saveDocumentCoverToServer(documentId, documentType, persisted).catch(() => {});
-            }
             return;
           }
 
@@ -97,10 +88,6 @@ export function BookCoverThumbnail({
               if (isMounted) {
                 if (dataUrl) {
                   setImageSrc(dataUrl);
-                  // Save back to document record in database/json so all visitors have it
-                  if (documentId && documentType) {
-                    saveDocumentCoverToServer(documentId, documentType, dataUrl).catch(() => {});
-                  }
                 }
                 setIsLoadingPdf(false);
               }
@@ -125,7 +112,7 @@ export function BookCoverThumbnail({
     return () => {
       isMounted = false;
     };
-  }, [coverImage, filePath, documentId, documentType]);
+  }, [coverImage, filePath]);
 
   const isFill = aspectRatio === "fill" || aspectRatio === "none";
   const aspectClass = isFill

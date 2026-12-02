@@ -36,12 +36,14 @@ export function readJsonFile<T>(filename: string, fallback: T): T {
   return fallback;
 }
 
-export function writeJsonFile<T>(filename: string, data: T): void {
+export function writeJsonFile<T>(filename: string, data: T): boolean {
   const filePath = path.join(DATA_DIR, filename);
   try {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
+    return true;
   } catch (err) {
     console.error(`Error writing ${filename}:`, err);
+    return false;
   }
 }
 

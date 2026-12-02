@@ -49,7 +49,9 @@ If none of the Supabase variables are set, the app runs entirely on the local fa
 
 ## Data model & Supabase schema
 
-Migrations live in `supabase/migrations/`. Apply them to a Supabase project and point the env vars above at it. Core tables:
+Migrations live in `supabase/migrations/`. Apply them to a Supabase project and point the env vars above at it. For hosted departments, use the Supabase table as the source of truth. If a department existed only in a bundled JSON file, verify it with the library administrator and create it in the admin panel or import the verified row with its original ID when existing documents reference that ID. Avoid bulk reimport of placeholder departments. Apply the tile-field migration before deploying the admin save changes.
+
+Core tables:
 
 - `faculties`: `id`, `name`, `slug`, `description`, `is_visible`, `display_order`
 - `departments`: `id`, `faculty_id`, `name`, `slug`, `description`, `is_visible`, `display_order`, plus optional presentation fields (`color`, `icon`, `background_image_url`)
@@ -64,7 +66,6 @@ RLS policies restrict anonymous (`anon`) reads to `is_visible = true` rows; admi
 - `GET /api/books`, `GET /api/journals` (filterable by `department_id` or `slug`)
 - `GET /api/carousel`, `GET /api/stats`
 - `GET /api/documents/download`, `GET /api/documents/stream` — serve/proxy a document's PDF for viewing/downloading
-- `POST /api/documents/save-cover` — caches a client-rendered PDF-page-1 thumbnail back onto a book/journal record. Deliberately unauthenticated (any visitor's browser can populate the cache for everyone else), but tightly validated: `cover_image` must be a base64 image data URL under ~3MB, and the target record must already exist.
 
 **Admin (`requireAdminAuth` — session cookie or `Authorization: Bearer <token>`):**
 - `POST /api/admin/login`, `GET /api/admin/session`, `POST /api/admin/logout`
@@ -80,7 +81,6 @@ RLS policies restrict anonymous (`anon`) reads to `is_visible = true` rows; admi
 - **No default admin password:** `getAdminSecret()` throws if `ADMIN_PASSWORD` isn't set, and `server.ts` treats that as fatal on startup rather than falling back to anything hardcoded.
 - **Path-traversal guard:** any route that resolves a `/uploads/...` string to a real file on disk (`documents/stream`, `documents/download`, `regenerate-metadata`, and the admin delete cleanup in `crud-factory.ts`) goes through `resolveUploadPath()` in `server/lib/storage.ts`, which rejects anything that resolves outside `public/uploads/`. Don't bypass this with a raw `path.join(process.cwd(), "public", ...)` if you touch these routes again.
 - **SSRF guard:** any route that fetches a "remote document URL" server-side goes through `isAllowedRemoteDocumentUrl()`, which only permits `https://*.supabase.co`. This exists because `documents/stream` in particular takes an unauthenticated `url` query param — without the allowlist it's an open proxy that will fetch internal/private addresses on the server's behalf.
-- **`save-cover` payload validation:** this endpoint is intentionally public (see API surface above), so it validates `cover_image` against a strict base64-image-data-URL pattern with a size cap, rather than trusting an arbitrary string/URL from an unauthenticated caller.
 
 If you're extending any of the above, keep the validation at the shared-helper level (`resolveUploadPath` / `isAllowedRemoteDocumentUrl`) rather than re-implementing the check inline — that's what let the same fix cover four separate call sites.
 

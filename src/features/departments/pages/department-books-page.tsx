@@ -75,13 +75,15 @@ export function DepartmentBooksPage() {
   }, [selectedBook, books, searchQuery]);
 
   useEffect(() => {
+    setBooks([]);
+    setDepartment(null);
     getDepartmentBySlug(slug).then(async (dept) => {
       setDepartment(dept);
       if (dept) {
         const bks = await getBooksByDepartment(dept.id);
         setBooks(bks);
       }
-    });
+    }).catch((error) => console.error("Could not load department:", error));
 
     const offline = localStorage.getItem("afit_offline_resources");
     if (offline) {
