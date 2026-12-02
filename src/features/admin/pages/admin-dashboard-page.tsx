@@ -479,7 +479,7 @@ export function AdminDashboardPage() {
       type: 'department',
       id: dept.id,
       title: `Delete Department "${dept.name}"`,
-      description: `Are you sure you want to delete "${dept.name}"? Books and journals assigned to it will remain cataloged.`,
+      description: `Are you sure you want to delete "${dept.name}"? Move any assigned books and journals to another department before deleting it.`,
     });
   };
 

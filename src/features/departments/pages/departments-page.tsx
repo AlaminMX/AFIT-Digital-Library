@@ -261,8 +261,6 @@ export function DepartmentsPage() {
                             category={book.category}
                             aspectRatio="none"
                             className="h-full w-full object-cover object-top"
-                            documentId={book.id}
-                            documentType="book"
                           />
                         </div>
                         {dept && (
@@ -333,8 +331,6 @@ export function DepartmentsPage() {
                             category={journal.category || "Journal"}
                             aspectRatio="none"
                             className="h-full w-full object-cover object-top"
-                            documentId={journal.id}
-                            documentType="journal"
                           />
                         </div>
                         {dept && (

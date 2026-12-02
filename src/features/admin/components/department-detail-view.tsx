@@ -166,8 +166,8 @@ export function DepartmentDetailView({
         slug: deptSlug.trim() || deptName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
         description: deptDesc.trim(),
         color: deptColor,
-        background_image_url: deptImage.trim() || undefined,
-        display_order: Number(deptOrder) || 1,
+        background_image_url: deptImage.trim() || null,
+        display_order: deptOrder,
         is_visible: deptVisible,
       });
       await onRefresh();
@@ -1024,8 +1024,6 @@ export function DepartmentDetailView({
                                 category={bk.category}
                                 aspectRatio="none"
                                 className="h-full w-full object-cover"
-                                documentId={bk.id}
-                                documentType="book"
                               />
                             </div>
                           </td>
@@ -1244,8 +1242,6 @@ export function DepartmentDetailView({
                                 category="Journal"
                                 aspectRatio="none"
                                 className="h-full w-full object-cover"
-                                documentId={j.id}
-                                documentType="journal"
                               />
                             </div>
                           </td>
@@ -1442,7 +1438,7 @@ export function DepartmentDetailView({
                     type="number"
                     min={1}
                     value={deptOrder}
-                    onChange={(e) => setDeptOrder(parseInt(e.target.value, 10) || 1)}
+                    onChange={(e) => setDeptOrder(e.target.value === "" ? 1 : e.target.valueAsNumber)}
                     className="w-full rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-sm text-foreground focus:ring-2 focus:ring-primary"
                   />
                 </div>

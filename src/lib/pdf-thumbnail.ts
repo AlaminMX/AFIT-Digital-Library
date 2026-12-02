@@ -123,28 +123,6 @@ export async function setPersistedThumbnail(key: string, dataUrl: string): Promi
   }
 }
 
-/**
- * Permanently saves a generated cover thumbnail to the backend database / JSON records
- */
-export async function saveDocumentCoverToServer(
-  id: string,
-  type: "book" | "journal",
-  coverImage: string
-): Promise<boolean> {
-  if (!id || !coverImage || coverImage.startsWith("blob:")) return false;
-  try {
-    const res = await fetch("/api/documents/save-cover", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, type, cover_image: coverImage }),
-    });
-    return res.ok;
-  } catch (err) {
-    console.warn("Could not sync document cover to server:", err);
-    return false;
-  }
-}
-
 export interface PdfThumbnailResult {
   dataUrl: string;
   blob: Blob;
@@ -205,7 +183,6 @@ export async function generatePdfThumbnailFromArrayBuffer(
   const cMapUrl = getCMapUrl();
   
   let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
-  let pdf: pdfjsLib.PDFDocumentProxy | null = null;
 
   try {
     loadingTask = pdfjsLib.getDocument({
@@ -216,7 +193,7 @@ export async function generatePdfThumbnailFromArrayBuffer(
       disableFontFace: true,
     });
 
-    pdf = await withTimeout(
+    const pdf = await withTimeout(
       loadingTask.promise,
       12000,
       `Loading PDF timed out for "${filename}"`
@@ -284,14 +261,7 @@ export async function generatePdfThumbnailFromArrayBuffer(
       file: thumbFile,
     };
   } finally {
-    // Crucial: always destroy PDF and loadingTask to free up browser & worker memory
-    try {
-      if (pdf) {
-        await pdf.destroy();
-      }
-    } catch {
-      // Ignore cleanup error
-    }
+    // Destroy the loading task to release the PDF worker and its resources.
     try {
       if (loadingTask) {
         await loadingTask.destroy();
@@ -327,7 +297,6 @@ export async function generatePdfThumbnailFromUrl(
     const standardFontDataUrl = getStandardFontDataUrl();
     const cMapUrl = getCMapUrl();
     let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
-    let pdf: pdfjsLib.PDFDocumentProxy | null = null;
 
     try {
       loadingTask = pdfjsLib.getDocument({
@@ -337,7 +306,7 @@ export async function generatePdfThumbnailFromUrl(
         cMapPacked: true,
         disableFontFace: true,
       });
-      pdf = await withTimeout(loadingTask.promise, 12000, `Loading PDF URL timed out: ${url}`);
+      const pdf = await withTimeout(loadingTask.promise, 12000, `Loading PDF URL timed out: ${url}`);
       const page = await withTimeout(pdf.getPage(1), 6000, `Extracting page 1 timed out: ${url}`);
 
       const unscaledViewport = page.getViewport({ scale: 1.0 });
@@ -363,11 +332,6 @@ export async function generatePdfThumbnailFromUrl(
 
       return canvas.toDataURL("image/jpeg", 0.9);
     } finally {
-      try {
-        if (pdf) await pdf.destroy();
-      } catch {
-        // Ignore
-      }
       try {
         if (loadingTask) await loadingTask.destroy();
       } catch {

@@ -76,13 +76,15 @@ export function DepartmentJournalsPage() {
   }, [selectedJournal, journals, searchQuery]);
 
   useEffect(() => {
+    setJournals([]);
+    setDepartment(null);
     getDepartmentBySlug(slug).then(async (dept) => {
       setDepartment(dept);
       if (dept) {
         const jrns = await getJournalsByDepartment(dept.id);
         setJournals(jrns);
       }
-    });
+    }).catch((error) => console.error("Could not load department:", error));
 
     const offline = localStorage.getItem("afit_offline_resources");
     if (offline) {

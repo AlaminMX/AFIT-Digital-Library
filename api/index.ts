@@ -32,6 +32,7 @@ import carouselRoutes from "../server/routes/carousel.js";
 //     hosting + the rewrites in vercel.json, not by this function.
 
 const app = express();
+app.disable("x-powered-by");
 
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));

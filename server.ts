@@ -31,6 +31,7 @@ try {
 }
 
 const app = express();
+app.disable("x-powered-by");
 const PORT = 3000;
 
 // Middleware with generous payload limit to allow large document uploads without restriction
@@ -79,6 +80,10 @@ app.use((err: unknown, _req: Request, res: Response, next: express.NextFunction)
     return;
   }
   next(err);
+});
+
+app.use("/api", (_req: Request, res: Response) => {
+  res.status(404).json({ error: "API route not found." });
 });
 
 // --- VITE MIDDLEWARE & STATIC SERVING ---
